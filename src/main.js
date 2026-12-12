@@ -30,7 +30,7 @@ document.querySelector('#app').innerHTML = `
     <div class="intro"><span class="eyebrow">${t('eyebrow')}</span><h1>${t('headline')}</h1><p>${t('intro')}</p></div>
     <div class="workspace">
       <section class="queue-panel" aria-labelledby="queue-title">
-        <div class="panel-heading"><div><h2 id="queue-title">${t('queueTitle')} <span id="file-count" class="count">0</span></h2><p>${t('selectDescription')}</p></div><button id="add-files" class="button subtle small">${icon('plus')} ${t('addFiles')}</button></div>
+        <div class="panel-heading"><div><h2 id="queue-title">${t('queueTitle')} <span id="file-count" class="count">0</span></h2><p>${t('selectDescription')}</p></div></div>
         <div class="queue-toolbar">
           <label for="sort-order">${t('sortBy')}</label>
           <select id="sort-order">
@@ -49,12 +49,15 @@ document.querySelector('#app').innerHTML = `
           <button id="choose-folder" class="button dark">${icon('folder')} ${t('chooseFolder')}</button>
           <span class="drop-note">${t('dropNote')}</span>
         </div>
+        <div class="queue-bar">
+          <div id="queue-footer" class="queue-footer" hidden><span id="queue-summary"></span><button id="clear" class="text-button">${t('clearList')}</button></div>
+          <button id="add-files" class="button subtle small">${icon('plus')} ${t('addFiles')}</button>
+        </div>
         <div id="overall-progress" class="overall-progress" hidden>
           <div class="overall-progress-heading"><span id="overall-progress-label">${t('overallProgress')}</span><strong id="overall-progress-value">0%</strong></div>
           <progress id="overall-progress-bar" max="100" value="0" aria-label="${t('overallProgress')}"></progress>
         </div>
         <div id="queue" class="queue" aria-label="${t('queueLabel')}"></div>
-        <div id="queue-footer" class="queue-footer" hidden><span id="queue-summary"></span><button id="clear" class="text-button">${t('clearList')}</button></div>
         <div id="notice" class="notice" role="status" aria-live="polite" hidden></div>
         <div class="bottom-note">${icon('shield')}<p><strong>${t('privateTitle')}</strong><br>${t('privateDescription')}</p></div>
       </section>
