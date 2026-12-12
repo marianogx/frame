@@ -87,6 +87,7 @@ document.querySelector('#app').innerHTML = `
         <button id="preview-dialog-close" class="icon-button" aria-label="${t('previewDialogClose')}">${icon('close')}</button>
       </div></div>
       <video id="preview-dialog-video" controls playsinline></video>
+      <p id="preview-dialog-status" class="preview-dialog-status" role="status" hidden></p>
     </dialog>
   </main>`;
 
@@ -98,6 +99,7 @@ let active = null;
 let previewActive = null;
 let previewQueue = [];
 let dialogItemId = null;
+let dialogAutoplay = false;
 let busy = false;
 let previewBusy = false;
 let folderBusy = false;
@@ -234,7 +236,7 @@ function render() {
     }
     const remove = document.createElement('button');
     remove.className = 'icon-button video-card-remove';
-    remove.disabled = busy || folderBusy || archiveBusy || (previewBusy && previewActive === item);
+    remove.disabled = !canRemoveItem(item);
     remove.setAttribute('aria-label', t('removeFile', { name: item.file.name }));
     remove.innerHTML = icon('close');
     remove.onclick = () => removeItem(item);
@@ -242,7 +244,8 @@ function render() {
     if (!item.previewUrl && item.previewStatus !== 'error' && item.previewStatus !== 'unavailable') previewObserver?.observe(preview);
     return row;
   }));
-  updatePreviewNavigation();
+  if ($('#preview-dialog').open) syncPreviewDialog();
+  else updatePreviewNavigation();
   observeThumbnails();
 }
 
@@ -370,24 +373,21 @@ function removeItem(item) {
   if (item.previewUrl) URL.revokeObjectURL(item.previewUrl);
   if (dialogItemId === item.id) $('#preview-dialog').close();
   items = items.filter((candidate) => candidate !== item);
+  previewQueue = previewQueue.filter((candidate) => candidate !== item);
   render();
 }
 
-function canRemoveItem(item) {
-  return !(busy || folderBusy || archiveBusy || (previewBusy && previewActive === item));
+function canRemoveItem() {
+  return !(busy || folderBusy || archiveBusy);
 }
 
 function removePreviewItem() {
   const item = items.find((candidate) => candidate.id === dialogItemId);
   if (!item || !canRemoveItem(item)) return;
-  const next = adjacentPreview(loadedPreviews(), item.id, 1);
-  if (next) {
-    // Switch to the next preview first so removing doesn't close the dialog.
-    openPreview(next, true);
-    removeItem(item);
-  } else {
-    removeItem(item);
-  }
+  const next = adjacentPreview(lightboxItems(), item.id, 1);
+  // Switch to the next video first so removing doesn't close the dialog.
+  if (next) openPreview(next, true);
+  removeItem(item);
 }
 
 function openPreview(item, autoplay = false) {
@@ -396,20 +396,48 @@ function openPreview(item, autoplay = false) {
   for (const player of $('#queue').querySelectorAll('video')) player.pause();
   thumbnailObserver?.disconnect();
   dialogItemId = item.id;
+  dialogAutoplay = autoplay;
   $('#preview-dialog-title').textContent = t('previewDialogTitle', { name: item.file.name });
   video.pause();
-  video.src = item.previewUrl;
+  if (item.previewUrl) {
+    video.src = item.previewUrl;
+  } else {
+    video.removeAttribute('src');
+    video.load();
+    requestPreview(item, true);
+  }
   if (!dialog.open) dialog.showModal();
-  if (autoplay) video.play().catch((error) => console.warn('Could not autoplay preview', error));
+  if (autoplay && item.previewUrl) video.play().catch((error) => console.warn('Could not autoplay preview', error));
+  syncPreviewDialog();
+}
+
+// Every video in the queue, in display order, whether or not its preview exists yet.
+function lightboxItems() {
+  return sortVideos(items, $('#sort-order').value, locale);
+}
+
+// Keeps the open lightbox in step with its video's preview as it loads.
+function syncPreviewDialog() {
+  const item = items.find((candidate) => candidate.id === dialogItemId);
+  const video = $('#preview-dialog-video');
+  const status = $('#preview-dialog-status');
+  if (item?.previewUrl && video.getAttribute('src') !== item.previewUrl) {
+    video.src = item.previewUrl;
+    if (dialogAutoplay) video.play().catch((error) => console.warn('Could not autoplay preview', error));
+  }
+  const message = !item || item.previewUrl ? ''
+    : item.previewStatus === 'loading' ? t('previewLoading')
+    : item.previewStatus === 'unavailable' ? item.previewError || t('previewUnavailable')
+    : item.previewStatus === 'error' ? t('previewFailed', { error: item.previewError })
+    : t('previewQueued');
+  status.textContent = message;
+  status.hidden = !message;
+  video.hidden = Boolean(message);
   updatePreviewNavigation();
 }
 
-function loadedPreviews() {
-  return sortVideos(items.filter((item) => item.previewUrl), $('#sort-order').value, locale);
-}
-
 function updatePreviewNavigation() {
-  const enabled = loadedPreviews().length > 1;
+  const enabled = lightboxItems().length > 1;
   $('#preview-previous').disabled = !enabled;
   $('#preview-next').disabled = !enabled;
   const current = items.find((candidate) => candidate.id === dialogItemId);
@@ -417,7 +445,7 @@ function updatePreviewNavigation() {
 }
 
 function navigatePreview(direction) {
-  const next = adjacentPreview(loadedPreviews(), dialogItemId, direction);
+  const next = adjacentPreview(lightboxItems(), dialogItemId, direction);
   if (next) openPreview(next, true);
 }
 
@@ -456,7 +484,14 @@ $('#preview-dialog').addEventListener('close', () => {
   observeThumbnails();
 });
 
+// The video shown in the lightbox jumps ahead of thumbnails waiting for a preview.
+function prioritizeDialogPreview() {
+  const index = previewQueue.findIndex((candidate) => candidate.id === dialogItemId);
+  if (index > 0) previewQueue.unshift(...previewQueue.splice(index, 1));
+}
+
 function requestPreview(item, automatic = false) {
+  if (item.previewStatus === 'queued') prioritizeDialogPreview();
   if (busy || folderBusy || archiveBusy || item.previewUrl || item.previewStatus === 'queued' || item.previewStatus === 'loading') return;
   if (item.file.size > MAX_PREVIEW_BYTES) {
     item.previewStatus = 'unavailable';
@@ -467,6 +502,7 @@ function requestPreview(item, automatic = false) {
   item.previewStatus = 'queued';
   item.previewAutomatic = automatic;
   previewQueue.push(item);
+  prioritizeDialogPreview();
   render();
   processPreviewQueue();
 }
@@ -497,13 +533,14 @@ async function processPreviewQueue() {
       if (code !== 0) throw new Error(item.logs.slice(-4).join(' ').slice(0, 400) || t('unsupportedVideo'));
       const data = await runEngineOperation(() => ffmpeg.readFile(output));
       if (!data.byteLength) throw new Error(t('emptyVideo'));
+      if (!items.includes(item)) throw new Error('removed');
       item.previewUrl = URL.createObjectURL(new Blob([data], { type: 'video/mp4' }));
       item.previewStatus = 'ready';
       if (!automatic) notify('');
     } catch (error) {
       item.previewStatus = 'error';
       item.previewError = error.message || String(error);
-      if (!automatic) notify(t('previewFailed', { error: item.previewError }), true);
+      if (!automatic && items.includes(item)) notify(t('previewFailed', { error: item.previewError }), true);
       if (engine && !engine.loaded) {
         engine.terminate();
         engine = null;
