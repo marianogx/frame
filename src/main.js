@@ -42,7 +42,7 @@ document.querySelector('#app').innerHTML = `
     <div class="intro"><span class="eyebrow">${t('eyebrow')}</span><h1>${t('headline')}</h1><p>${t('intro')}</p></div>
     <div class="workspace">
       <section class="queue-panel" aria-labelledby="queue-title">
-        <div class="panel-heading"><div><h2 id="queue-title">${t('queueTitle')} <span id="file-count" class="count">0</span></h2><p>${t('selectDescription')}</p></div></div>
+        <div class="panel-heading"><div><h2 id="queue-title">${t('queueTitle')} <span id="file-count" class="count">0</span></h2></div></div>
         <input id="folder-input" type="file" webkitdirectory multiple hidden />
         <input id="file-input" type="file" accept=".avi" multiple hidden />
         <div id="drop-zone" class="drop-zone">
@@ -73,7 +73,7 @@ document.querySelector('#app').innerHTML = `
         <div class="bottom-note">${icon('shield')}<p><strong>${t('privateTitle')}</strong><br>${t('privateDescription')}</p></div>
       </section>
       <aside class="settings-panel" aria-labelledby="settings-title">
-        <div class="settings-heading"><span class="step-number">01</span><h2 id="settings-title">${t('settingsTitle')}</h2></div>
+        <div class="settings-heading"><h2 id="settings-title">${t('settingsTitle')}</h2></div>
         <label class="field-label" for="quality">${t('videoQuality')} <output id="quality-value" for="quality">${t('qualityBalanced')}</output></label>
         <input id="quality" type="range" min="18" max="30" value="23" step="1" />
         <div class="range-labels"><span>${t('higherQuality')}</span><span>${t('smallerFile')}</span></div>
@@ -280,10 +280,10 @@ function render() {
       progress.setAttribute('aria-label', t('progressFor', { name: item.file.name }));
       content.append(progress);
     }
-    if (item.previewError) {
+    if (item.previewError && !(item.status === 'error' && item.previewStatus === 'error')) {
       const previewError = document.createElement('span');
       previewError.className = 'preview-error';
-      previewError.textContent = t('previewFailed', { error: item.previewError });
+      previewError.textContent = item.previewStatus === 'unavailable' ? item.previewError : t('previewFailed', { error: item.previewError });
       content.append(previewError);
     }
     row.append(preview, content);
@@ -721,7 +721,10 @@ async function processPreviewQueue() {
       const prepared = normalizeCameraAvi(new Uint8Array(await item.file.arrayBuffer()));
       await runEngineOperation(() => ffmpeg.writeFile(input, prepared.data));
       const code = await runEngineOperation(() => ffmpeg.exec(previewArgs(input, output)));
-      if (code !== 0) throw new Error(item.logs.slice(-4).join(' ').slice(0, 400) || t('unsupportedVideo'));
+      if (code !== 0) {
+        console.warn(`Preview of ${item.file.name} failed`, item.logs.join('\n'));
+        throw new Error(t('unsupportedVideo'));
+      }
       const data = await runEngineOperation(() => ffmpeg.readFile(output));
       if (!data.byteLength) throw new Error(t('emptyVideo'));
       if (!items.includes(item)) throw new Error('removed');
@@ -784,7 +787,10 @@ $('#convert').onclick = async () => {
         if (cancelled) break;
         item.phase = t('convertingPhase');
         const code = await runEngineOperation(() => ffmpeg.exec(conversionArgs(input, output, { ...settings, creationTime: item.file.lastModified })));
-        if (code !== 0) throw new Error(item.logs.slice(-4).join(' ').slice(0, 400) || t('unsupportedVideo'));
+        if (code !== 0) {
+          console.warn(`Conversion of ${item.file.name} failed`, item.logs.join('\n'));
+          throw new Error(t('unsupportedVideo'));
+        }
         const data = await runEngineOperation(() => ffmpeg.readFile(output));
         if (cancelled) break;
         if (!data.byteLength) throw new Error(t('emptyVideo'));
@@ -796,7 +802,7 @@ $('#convert').onclick = async () => {
         if (cancelled) { item.status = 'ready'; break; }
         failed = true;
         item.status = 'error';
-        item.error = t('conversionFailed', { error: error.message || String(error) });
+        item.error = error.message || String(error);
       } finally {
         if (!cancelled && engine === ffmpeg) {
           // A terminated engine releases its entire filesystem instead.
@@ -813,7 +819,7 @@ $('#convert').onclick = async () => {
     }
     if (!cancelled) {
       const failures = items.filter((item) => item.status === 'error').length;
-      notify(failures ? t('batchFailed', { count: failures }) : t('allReady'), failures > 0);
+      notify(failures ? t(failures === 1 ? 'batchFailedSingle' : 'batchFailed', { count: failures }) : t('allReady'), failures > 0);
     }
   } catch (error) {
     if (!cancelled) {

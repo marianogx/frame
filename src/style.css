@@ -160,3 +160,7 @@ progress::-webkit-progress-value { background: #9379bc; border-radius: 2px; }
 .tooltip-below { top: calc(100% + 8px); transform: translateY(-3px); }
 .has-tooltip:hover .tooltip, .has-tooltip:focus-visible .tooltip { opacity: 1; transform: none; transition-delay: .25s; }
 .tooltip kbd { min-width: 22px; padding: 2px 6px 3px; border: 1px solid #5a5f63; border-bottom-width: 3px; border-radius: 5px; color: #fff; background: #3a3f43; font: 600 11px/1.2 ui-monospace, SFMono-Regular, Menlo, monospace; text-align: center; }
+
+.video-card-preview ~ .video-card-remove, .video-card > .download-link { width: 32px; height: 32px; display: grid; place-items: center; padding: 6px; border-radius: 6px; color: white; background: #17191dcc; }
+.video-card-preview ~ .video-card-remove:hover, .video-card > .download-link:hover { background: #17191d; }
+.video-card > .download-link { right: 52px; }
