@@ -646,7 +646,12 @@ document.addEventListener('keydown', (event) => {
     navigatePreview(1);
   } else if (event.key === 'Backspace' || event.key === 'Delete') {
     event.preventDefault();
-    removePreviewItem();
+    removePreviewItem();  } else if (!event.metaKey && !event.ctrlKey && !event.altKey && event.key.toLowerCase() === 'v') {
+    event.preventDefault();
+    copyPreviousAnnotation();
+  } else if (!event.metaKey && !event.ctrlKey && !event.altKey && event.key.toLowerCase() === 'm') {
+    event.preventDefault();
+    askToCopyAnnotation();
   }
 }, true);
 $('#preview-dialog').addEventListener('close', () => {
