@@ -79,6 +79,14 @@ test('folder selection converts locally, downloads MP4 and ZIP, and preserves su
   const entries = unzipSync(readFileSync(zipPath));
   expect(Object.keys(entries)).toEqual(['memories/trip/2026-03-07 05.04.09 zorro.mp4']);
   expect(Buffer.from(entries['memories/trip/2026-03-07 05.04.09 zorro.mp4'])).toEqual(readFileSync(saved));
+  const probeFormat = JSON.parse(execFileSync('ffprobe', ['-v', 'error', '-show_format', '-of', 'json', saved]));
+  expect(probeFormat.format.tags.creation_time).toBe(new Date(2026, 2, 7, 5, 4, 9).toISOString().replace('Z', '000Z'));
+  // ZIP entries store the original file's local date and time.
+  const zipBytes = readFileSync(zipPath);
+  const header = zipBytes.indexOf(Buffer.from('PK\x03\x04', 'latin1'));
+  const dosTime = zipBytes.readUInt16LE(header + 10);
+  const dosDate = zipBytes.readUInt16LE(header + 12);
+  expect([(dosDate >> 9) + 1980, (dosDate >> 5) & 15, dosDate & 31, dosTime >> 11, (dosTime >> 5) & 63]).toEqual([2026, 3, 7, 5, 4]);
   expect(externalRequests).toEqual([]);
   await page.getByRole('button', { name: 'Clear list' }).click();
   await expect(page.locator('#file-count')).toHaveText('0');

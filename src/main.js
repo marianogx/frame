@@ -669,7 +669,7 @@ $('#convert').onclick = async () => {
         await runEngineOperation(() => ffmpeg.writeFile(input, prepared.data));
         if (cancelled) break;
         item.phase = t('convertingPhase');
-        const code = await runEngineOperation(() => ffmpeg.exec(conversionArgs(input, output, settings)));
+        const code = await runEngineOperation(() => ffmpeg.exec(conversionArgs(input, output, { ...settings, creationTime: item.file.lastModified })));
         if (code !== 0) throw new Error(item.logs.slice(-4).join(' ').slice(0, 400) || t('unsupportedVideo'));
         const data = await runEngineOperation(() => ffmpeg.readFile(output));
         if (cancelled) break;
@@ -735,7 +735,8 @@ $('#download-all').onclick = async () => {
       let name = safePath;
       let suffix = 2;
       while (Object.hasOwn(files, name)) name = safePath.replace(/\.mp4$/i, ` (${suffix++}).mp4`);
-      files[name] = new Uint8Array(await (await fetch(item.url)).arrayBuffer());
+      // Extracted files keep the original video's date.
+      files[name] = [new Uint8Array(await (await fetch(item.url)).arrayBuffer()), { mtime: new Date(item.file.lastModified || Date.now()) }];
     }
     const data = await new Promise((resolve, reject) => zip(files, { level: 0 }, (error, result) => error ? reject(error) : resolve(result)));
     const url = URL.createObjectURL(new Blob([data], { type: 'application/zip' }));

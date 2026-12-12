@@ -20,6 +20,8 @@ export function conversionArgs(input, output, settings) {
   );
   if (settings.audio === 'remove') args.push('-an');
   else args.push('-c:a', 'aac', '-b:a', settings.audio);
+  // Photo apps read this to date the video like the original recording.
+  if (settings.creationTime) args.push('-metadata', `creation_time=${new Date(settings.creationTime).toISOString()}`);
   return [...args, '-movflags', '+faststart', '-y', output];
 }
 
