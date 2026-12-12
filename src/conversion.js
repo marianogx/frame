@@ -46,3 +46,30 @@ export function formatBytes(bytes) {
   if (bytes < 1024 ** 3) return `${(bytes / 1024 ** 2).toFixed(1)} MB`;
   return `${(bytes / 1024 ** 3).toFixed(2)} GB`;
 }
+
+const pad = (value) => String(value).padStart(2, '0');
+
+export function dateFromTimestamp(timestamp) {
+  const date = new Date(timestamp);
+  return {
+    year: date.getFullYear(), month: date.getMonth() + 1, day: date.getDate(),
+    hour: date.getHours(), minute: date.getMinutes(), second: date.getSeconds(),
+  };
+}
+
+export function formatCaptureDate(date) {
+  return `${date.year}-${pad(date.month)}-${pad(date.day)} ${pad(date.hour)}.${pad(date.minute)}.${pad(date.second)}`;
+}
+
+// Characters that are not allowed in file names on Windows, macOS or Linux.
+export function cleanAnnotation(text) {
+  return (text || '').replace(/[\\/:*?"<>|\u0000-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ').trim()
+    .replace(/[. ]+$/, '').slice(0, 100).trim();
+}
+
+// "2026-12-12 14.30.05 zorro.mp4", inside the same folders as the original video.
+export function annotatedOutputName(date, annotation, relativePath) {
+  const folders = relativePath.split('/').slice(0, -1);
+  const label = cleanAnnotation(annotation);
+  return [...folders, `${formatCaptureDate(date)}${label ? ` ${label}` : ''}.mp4`].join('/');
+}

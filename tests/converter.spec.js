@@ -1,6 +1,6 @@
 import { test, expect } from '@playwright/test';
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, mkdirSync, writeFileSync, rmSync, readFileSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, writeFileSync, rmSync, readFileSync, utimesSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { unzipSync } from 'fflate';
@@ -19,6 +19,8 @@ test.beforeAll(() => {
     '-f', 'lavfi', '-i', 'sine=frequency=440:sample_rate=44100',
     '-t', '1', '-c:v', 'mpeg4', '-q:v', '5', '-c:a', 'pcm_s16le', avi,
   ]);
+  // ffmpeg writes no camera date, so downloads are named after the file's date.
+  utimesSync(avi, new Date(2026, 2, 7, 5, 4, 9), new Date(2026, 2, 7, 5, 4, 9));
   writeFileSync(join(fixtureRoot, 'memories', 'notes.txt'), 'Not a video');
 });
 test.afterAll(() => rmSync(fixtureRoot, { recursive: true, force: true }));
@@ -52,14 +54,15 @@ test('folder selection converts locally, downloads MP4 and ZIP, and preserves su
   await page.locator('#quality').fill('18');
   await expect(page.locator('#quality-value')).toHaveText('High quality');
   await page.locator('#speed').selectOption('ultrafast');
+  await page.getByRole('textbox', { name: 'Annotation for sample.AVI' }).fill('zorro');
   await page.getByRole('button', { name: 'Convert videos' }).click();
-  const downloadLink = page.getByRole('link', { name: 'Download sample.mp4' });
+  const downloadLink = page.getByRole('link', { name: 'Download 2026-03-07 05.04.09 zorro.mp4' });
   await expect(downloadLink).toBeVisible({ timeout: 90_000 });
   expect(scriptRequests.some((url) => !initialScripts.has(url))).toBe(true);
   const downloadPromise = page.waitForEvent('download');
   await downloadLink.click();
   const download = await downloadPromise;
-  expect(download.suggestedFilename()).toBe('sample.mp4');
+  expect(download.suggestedFilename()).toBe('2026-03-07 05.04.09 zorro.mp4');
   const saved = testInfo.outputPath('sample.mp4');
   await download.saveAs(saved);
   const probe = JSON.parse(execFileSync('ffprobe', ['-v', 'error', '-show_streams', '-of', 'json', saved]));
@@ -74,8 +77,8 @@ test('folder selection converts locally, downloads MP4 and ZIP, and preserves su
   const zipPath = testInfo.outputPath('videos.zip');
   await archive.saveAs(zipPath);
   const entries = unzipSync(readFileSync(zipPath));
-  expect(Object.keys(entries)).toEqual(['memories/trip/sample.mp4']);
-  expect(Buffer.from(entries['memories/trip/sample.mp4'])).toEqual(readFileSync(saved));
+  expect(Object.keys(entries)).toEqual(['memories/trip/2026-03-07 05.04.09 zorro.mp4']);
+  expect(Buffer.from(entries['memories/trip/2026-03-07 05.04.09 zorro.mp4'])).toEqual(readFileSync(saved));
   expect(externalRequests).toEqual([]);
   await page.getByRole('button', { name: 'Clear list' }).click();
   await expect(page.locator('#file-count')).toHaveText('0');
@@ -156,7 +159,7 @@ test('batch converts two files with capped resolution and removed audio', async 
   await page.getByRole('button', { name: 'Convert videos' }).click();
   await expect(page.locator('.download-link')).toHaveCount(2, { timeout: 90_000 });
   const pending = page.waitForEvent('download');
-  await page.getByRole('link', { name: 'Download second.mp4' }).click();
+  await page.locator('.download-link').nth(1).click();
   const downloaded = await pending;
   const saved = testInfo.outputPath('silent.mp4');
   await downloaded.saveAs(saved);
@@ -174,7 +177,7 @@ test('stop preserves the queue and allows restarting the engine', async ({ page 
   await expect(page.getByRole('button', { name: 'Convert videos' })).toBeEnabled();
   await page.locator('#speed').selectOption('ultrafast');
   await page.getByRole('button', { name: 'Convert videos' }).click();
-  await expect(page.getByRole('link', { name: 'Download sample.mp4' })).toBeVisible({ timeout: 90_000 });
+  await expect(page.locator('.download-link')).toBeVisible({ timeout: 90_000 });
 });
 
 test('camera AVI converts at default settings with main video and audio intact', async ({ page }, testInfo) => {

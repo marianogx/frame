@@ -1,5 +1,5 @@
-import { MAX_FILE_BYTES, MAX_PREVIEW_BYTES, conversionArgs, formatBytes, outputName, previewArgs } from './conversion.js';
-import { normalizeCameraAvi } from './avi.js';
+import { MAX_FILE_BYTES, MAX_PREVIEW_BYTES, annotatedOutputName, conversionArgs, dateFromTimestamp, formatBytes, formatCaptureDate, previewArgs } from './conversion.js';
+import { normalizeCameraAvi, aviCaptureDate } from './avi.js';
 import { readDroppedFiles } from './drop.js';
 import { locale, t } from './i18n.js';
 import { adjacentPreview } from './lightbox.js';
@@ -79,13 +79,18 @@ document.querySelector('#app').innerHTML = `
     </div>
     <footer><span>${t('footerSlogan')}</span><span>${t('footerPrivacy')}</span></footer>
     <details class="help"><summary>${t('helpTitle')}</summary><p>${t('help')}</p></details>
-    <dialog id="preview-dialog" class="preview-dialog" aria-labelledby="preview-dialog-title">
+    <dialog id="preview-dialog" class="preview-dialog" tabindex="-1" aria-labelledby="preview-dialog-title">
       <div class="preview-dialog-heading"><h2 id="preview-dialog-title"></h2><div class="preview-dialog-actions">
         <button id="preview-previous" class="icon-button" aria-label="${t('previewPrevious')}">${icon('left')}</button>
         <button id="preview-next" class="icon-button" aria-label="${t('previewNext')}">${icon('right')}</button>
         <button id="preview-remove" class="icon-button" aria-label="${t('previewRemove')}" title="${t('previewRemove')}">${icon('trash')}</button>
         <button id="preview-dialog-close" class="icon-button" aria-label="${t('previewDialogClose')}">${icon('close')}</button>
       </div></div>
+      <div class="preview-annotation">
+        <label class="field-label" for="preview-annotation">${t('annotationLabel')}</label>
+        <input id="preview-annotation" type="text" autocomplete="off" placeholder="${t('annotationPlaceholder')}" />
+        <p id="preview-output-name" class="field-hint"></p>
+      </div>
       <video id="preview-dialog-video" controls playsinline></video>
       <p id="preview-dialog-status" class="preview-dialog-status" role="status" hidden></p>
     </dialog>
@@ -131,6 +136,10 @@ function notify(message, error = false) {
 function render() {
   previewObserver?.disconnect();
   thumbnailObserver?.disconnect();
+  const existingAnnotations = new Map(Array.from($('#queue').querySelectorAll('input[data-annotation-id]'), (input) => [
+    Number(input.dataset.annotationId),
+    input,
+  ]));
   const existingPreviews = new Map(Array.from($('#queue').querySelectorAll('video[data-item-id]'), (video) => [
     Number(video.dataset.itemId),
     video,
@@ -210,7 +219,19 @@ function render() {
     }
     const content = document.createElement('div');
     content.className = 'video-card-info';
-    content.append(title, subtitle);
+    let annotation = existingAnnotations.get(item.id);
+    if (!annotation) {
+      annotation = document.createElement('input');
+      annotation.type = 'text';
+      annotation.className = 'video-card-annotation';
+      annotation.autocomplete = 'off';
+      annotation.dataset.annotationId = item.id;
+      annotation.oninput = () => setAnnotation(item, annotation.value);
+    }
+    annotation.placeholder = t('annotationPlaceholder');
+    annotation.setAttribute('aria-label', t('annotationFor', { name: item.file.name }));
+    if (document.activeElement !== annotation) annotation.value = item.annotation;
+    content.append(title, subtitle, annotation);
     if (item.status === 'working') {
       const progress = document.createElement('progress');
       progress.max = 100;
@@ -229,7 +250,8 @@ function render() {
       const link = document.createElement('a');
       link.className = 'icon-button download-link';
       link.href = item.url;
-      link.download = outputName(item.file, item.path).split('/').pop();
+      link.dataset.downloadId = item.id;
+      link.download = itemOutputName(item).split('/').pop();
       link.setAttribute('aria-label', t('downloadFile', { name: link.download }));
       link.innerHTML = icon('download');
       row.append(link);
@@ -268,6 +290,9 @@ function addFiles(files) {
         path,
         status: 'ready',
         progress: 0,
+        annotation: '',
+        captureDate: dateFromTimestamp(file.lastModified || Date.now()),
+        captureSource: 'file',
         ...(tooLargeForPreview && {
           previewStatus: 'unavailable',
           previewError: t('previewTooLarge', { limit: formatBytes(MAX_PREVIEW_BYTES) }),
@@ -280,6 +305,47 @@ function addFiles(files) {
   if (oversized) messages.push(t('skippedLarge', { count: oversized }));
   notify(messages.join(' '), oversized > 0);
   render();
+  for (const item of items) if (!item.captureChecked) readCaptureDate(item);
+}
+
+// Prefer the date the camera wrote inside the AVI; keep the file's date otherwise.
+async function readCaptureDate(item) {
+  item.captureChecked = true;
+  try {
+    const header = new Uint8Array(await item.file.slice(0, 512 * 1024).arrayBuffer());
+    const date = aviCaptureDate(header);
+    if (!date || !items.includes(item)) return;
+    item.captureDate = date;
+    item.captureSource = 'camera';
+    render();
+  } catch (error) {
+    console.warn(`Could not read capture date of ${item.file.name}`, error);
+  }
+}
+
+function itemOutputName(item) {
+  return annotatedOutputName(item.captureDate, item.annotation, item.path || item.file.webkitRelativePath || item.file.name);
+}
+
+function setAnnotation(item, value) {
+  item.annotation = value;
+  for (const input of document.querySelectorAll(`input[data-annotation-id="${item.id}"]`)) {
+    if (input.value !== value) input.value = value;
+  }
+  for (const link of document.querySelectorAll(`a[data-download-id="${item.id}"]`)) {
+    link.download = itemOutputName(item).split('/').pop();
+  }
+  if (dialogItemId === item.id) {
+    const dialogInput = $('#preview-annotation');
+    if (dialogInput.value !== value) dialogInput.value = value;
+    updateOutputNameHint(item);
+  }
+}
+
+function updateOutputNameHint(item) {
+  $('#preview-output-name').textContent = t(item.captureSource === 'camera' ? 'outputNameCamera' : 'outputNameFile', {
+    name: itemOutputName(item).split('/').pop(),
+  });
 }
 
 $('#choose-folder').onclick = () => $('#folder-input').click();
@@ -398,6 +464,8 @@ function openPreview(item, autoplay = false) {
   dialogItemId = item.id;
   dialogAutoplay = autoplay;
   $('#preview-dialog-title').textContent = t('previewDialogTitle', { name: item.file.name });
+  $('#preview-annotation').value = item.annotation;
+  updateOutputNameHint(item);
   video.pause();
   if (item.previewUrl) {
     video.src = item.previewUrl;
@@ -421,6 +489,7 @@ function syncPreviewDialog() {
   const item = items.find((candidate) => candidate.id === dialogItemId);
   const video = $('#preview-dialog-video');
   const status = $('#preview-dialog-status');
+  if (item) updateOutputNameHint(item);
   if (item?.previewUrl && video.getAttribute('src') !== item.previewUrl) {
     video.src = item.previewUrl;
     if (dialogAutoplay) video.play().catch((error) => console.warn('Could not autoplay preview', error));
@@ -460,10 +529,22 @@ $('#preview-dialog-close').onclick = () => $('#preview-dialog').close();
 $('#preview-previous').onclick = () => navigatePreview(-1);
 $('#preview-next').onclick = () => navigatePreview(1);
 $('#preview-remove').onclick = () => removePreviewItem();
+$('#preview-annotation').addEventListener('input', (event) => {
+  const item = items.find((candidate) => candidate.id === dialogItemId);
+  if (item) setAnnotation(item, event.target.value);
+});
+$('#preview-annotation').addEventListener('keydown', (event) => {
+  // Enter or Escape finish typing and hand the keyboard back to the lightbox shortcuts.
+  if (event.key === 'Enter') {
+    event.preventDefault();
+    $('#preview-dialog').focus();
+  }
+});
 $('#preview-dialog').addEventListener('click', (event) => {
   if (event.target === $('#preview-dialog')) $('#preview-dialog').close();
 });
 $('#preview-dialog').addEventListener('keydown', (event) => {
+  if (event.target.matches('input, textarea')) return;
   if (event.key === 'ArrowLeft') {
     event.preventDefault();
     navigatePreview(-1);
@@ -650,7 +731,7 @@ $('#download-all').onclick = async () => {
     const { zip } = await import('fflate');
     const files = Object.create(null);
     for (const item of items.filter((candidate) => candidate.status === 'done')) {
-      const safePath = outputName(item.file, item.path).split('/').filter((part) => part && part !== '.' && part !== '..').join('/');
+      const safePath = itemOutputName(item).split('/').filter((part) => part && part !== '.' && part !== '..').join('/');
       let name = safePath;
       let suffix = 2;
       while (Object.hasOwn(files, name)) name = safePath.replace(/\.mp4$/i, ` (${suffix++}).mp4`);
