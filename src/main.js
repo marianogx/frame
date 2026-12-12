@@ -80,19 +80,25 @@ document.querySelector('#app').innerHTML = `
     <footer><span>${t('footerSlogan')}</span><span>${t('footerPrivacy')}</span></footer>
     <details class="help"><summary>${t('helpTitle')}</summary><p>${t('help')}</p></details>
     <dialog id="preview-dialog" class="preview-dialog" tabindex="-1" aria-labelledby="preview-dialog-title">
-      <div class="preview-dialog-heading"><h2 id="preview-dialog-title"></h2><div class="preview-dialog-actions">
-        <button id="preview-previous" class="icon-button" aria-label="${t('previewPrevious')}">${icon('left')}</button>
-        <button id="preview-next" class="icon-button" aria-label="${t('previewNext')}">${icon('right')}</button>
-        <button id="preview-remove" class="icon-button" aria-label="${t('previewRemove')}" title="${t('previewRemove')}">${icon('trash')}</button>
+      <div class="preview-dialog-heading"><h2 id="preview-dialog-title"></h2>
         <button id="preview-dialog-close" class="icon-button" aria-label="${t('previewDialogClose')}">${icon('close')}</button>
-      </div></div>
-      <div class="preview-annotation">
-        <label class="field-label" for="preview-annotation">${t('annotationLabel')}</label>
-        <input id="preview-annotation" type="text" autocomplete="off" placeholder="${t('annotationPlaceholder')}" />
-        <p id="preview-output-name" class="field-hint"></p>
       </div>
       <video id="preview-dialog-video" controls playsinline></video>
       <p id="preview-dialog-status" class="preview-dialog-status" role="status" hidden></p>
+      <div class="preview-dialog-footer">
+        <div class="preview-annotation">
+          <label class="field-label" for="preview-annotation">${t('annotationLabel')}</label>
+          <div class="preview-annotation-row">
+            <input id="preview-annotation" type="text" autocomplete="off" placeholder="${t('annotationPlaceholder')}" />
+            <div class="preview-dialog-actions">
+              <button id="preview-previous" class="icon-button" aria-label="${t('previewPrevious')}" title="${t('previewPrevious')}">${icon('left')}</button>
+              <button id="preview-next" class="icon-button" aria-label="${t('previewNext')}" title="${t('previewNext')}">${icon('right')}</button>
+              <button id="preview-remove" class="icon-button" aria-label="${t('previewRemove')}" title="${t('previewRemove')}">${icon('trash')}</button>
+            </div>
+          </div>
+          <p id="preview-output-name" class="field-hint"></p>
+        </div>
+      </div>
     </dialog>
   </main>`;
 
@@ -474,7 +480,11 @@ function openPreview(item, autoplay = false) {
     video.load();
     requestPreview(item, true);
   }
-  if (!dialog.open) dialog.showModal();
+  if (!dialog.open) {
+    dialog.showModal();
+    // Start with the keyboard on the lightbox itself, not on its first button.
+    dialog.focus();
+  }
   if (autoplay && item.previewUrl) video.play().catch((error) => console.warn('Could not autoplay preview', error));
   syncPreviewDialog();
 }
@@ -543,8 +553,15 @@ $('#preview-annotation').addEventListener('keydown', (event) => {
 $('#preview-dialog').addEventListener('click', (event) => {
   if (event.target === $('#preview-dialog')) $('#preview-dialog').close();
 });
-$('#preview-dialog').addEventListener('keydown', (event) => {
-  if (event.target.matches('input, textarea')) return;
+// Clicking a lightbox button must not leave it focused: the focus ring stays on
+// it and Enter or Space would press it again instead of the shortcuts.
+for (const button of document.querySelectorAll('#preview-dialog button')) {
+  button.addEventListener('mousedown', (event) => event.preventDefault());
+}
+// Listen on the whole page, before the video player, so the shortcuts keep
+// working wherever the focus is (the video, a button or nowhere at all).
+document.addEventListener('keydown', (event) => {
+  if (!$('#preview-dialog').open || event.target.matches('input, textarea, select')) return;
   if (event.key === 'ArrowLeft') {
     event.preventDefault();
     navigatePreview(-1);
@@ -555,7 +572,7 @@ $('#preview-dialog').addEventListener('keydown', (event) => {
     event.preventDefault();
     removePreviewItem();
   }
-});
+}, true);
 $('#preview-dialog').addEventListener('close', () => {
   const video = $('#preview-dialog-video');
   video.pause();

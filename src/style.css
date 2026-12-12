@@ -101,7 +101,7 @@ footer > span:last-child { font-size: 8px; letter-spacing: 1px; }
 .preview-dialog-heading h2 { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .preview-dialog-actions { display: flex; align-items: center; gap: 4px; flex-shrink: 0; }
 .preview-dialog-actions button:disabled { opacity: .35; }
-.preview-dialog > video { display: block; width: 100%; max-height: min(75vh, 720px); background: #17191d; }
+.preview-dialog > video { display: block; width: 100%; max-height: min(62vh, 640px); background: #17191d; }
 .preview-dialog .icon-button { flex-shrink: 0; }
 .preview-dialog-status { display: grid; place-items: center; min-height: min(56vh, 480px); margin: 0; padding: 24px; color: #eeebf2; background: #17191d; text-align: center; overflow-wrap: anywhere; }
 .preview-dialog-status[hidden], .preview-dialog > video[hidden] { display: none; }
@@ -129,10 +129,12 @@ progress::-webkit-progress-value { background: #9379bc; border-radius: 2px; }
 @media (max-width: 430px) { .queue { grid-template-columns: 1fr; } }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { transition: none !important; } }
 
-.preview-annotation { margin-bottom: 12px; }
-.preview-annotation input { width: 100%; }
+.preview-dialog-footer { margin-top: 14px; }
+.preview-annotation-row { display: flex; align-items: center; gap: 8px; }
+.preview-annotation-row input { flex: 1; min-width: 0; }
 .preview-annotation .field-hint { margin: 6px 0 0; overflow-wrap: anywhere; }
 .video-card-annotation { width: 100%; margin-top: 6px; padding: 5px 8px; border: 1px solid #deded7; border-radius: 6px; font: inherit; font-size: 12px; }
 .preview-annotation .field-label { margin-top: 0; }
 .preview-annotation input { padding: 10px 11px; border: 1px solid #dcded6; border-radius: 7px; font: inherit; font-size: 13px; }
 .preview-dialog:focus { outline: none; }
+.preview-dialog > video:focus:not(:focus-visible) { outline: none; }
