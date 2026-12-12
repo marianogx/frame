@@ -1,4 +1,5 @@
 export const MAX_FILE_BYTES = 500 * 1024 * 1024;
+export const MAX_PREVIEW_BYTES = 100 * 1024 * 1024;
 
 export function outputName(file, relativePath) {
   const path = relativePath || file.webkitRelativePath || file.name;

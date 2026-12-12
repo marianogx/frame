@@ -94,6 +94,55 @@ test('corrupt files fail visibly and can be removed; layout fits narrow screens'
   await expect(page.locator('#file-count')).toHaveText('0');
 });
 
+test('multiple previews keep playing players, styles, and page errors stable while rerendering', async ({ page }) => {
+  test.setTimeout(300_000);
+  const pageErrors = [];
+  const consoleErrors = [];
+  page.on('pageerror', (error) => pageErrors.push(error.message));
+  page.on('console', (message) => {
+    if (message.type() === 'error') consoleErrors.push(message.text());
+  });
+  await page.goto('/');
+  const buffer = readFileSync(avi);
+  await page.locator('#file-input').setInputFiles([
+    { name: 'a-preview.avi', mimeType: 'video/x-msvideo', buffer },
+    { name: 'b-preview.avi', mimeType: 'video/x-msvideo', buffer },
+    { name: 'c-preview.avi', mimeType: 'video/x-msvideo', buffer },
+  ]);
+  const cards = page.locator('.video-card');
+  const previews = page.locator('.video-card-preview video');
+  const originalPlayers = [];
+  for (let index = 0; index < 3; index++) {
+    await cards.nth(index).scrollIntoViewIfNeeded();
+    await expect.poll(() => previews.count(), { timeout: 90_000 }).toBeGreaterThan(index);
+    const player = previews.nth(index);
+    await expect.poll(() => player.evaluate((video) => !video.paused && video.currentTime > 0), { timeout: 15_000 }).toBe(true);
+    originalPlayers.push(await player.elementHandle());
+    for (let previous = 0; previous <= index; previous++) {
+      expect(await previews.nth(previous).evaluate((video, original) => video === original, originalPlayers[previous])).toBe(true);
+    }
+  }
+  const state = await page.evaluate(() => ({
+    background: getComputedStyle(document.documentElement).backgroundColor,
+    font: getComputedStyle(document.documentElement).fontFamily,
+    previewDisplay: getComputedStyle(document.querySelector('.video-card-preview')).display,
+    previewAspectRatio: getComputedStyle(document.querySelector('.video-card-preview')).aspectRatio,
+    players: [...document.querySelectorAll('.video-card-preview video')].map((video) => ({
+      muted: video.muted,
+      loop: video.loop,
+      display: getComputedStyle(video).display,
+    })),
+  }));
+  expect(state.background).toBe('rgb(246, 245, 241)');
+  expect(state.font).toContain('Avenir Next');
+  expect(state.previewDisplay).toBe('grid');
+  expect(state.previewAspectRatio).toBe('16 / 9');
+  expect(state.players).toHaveLength(3);
+  expect(state.players.every((player) => player.muted && player.loop && player.display === 'block')).toBe(true);
+  expect(pageErrors).toEqual([]);
+  expect(consoleErrors).toEqual([]);
+});
+
 test('batch converts two files with capped resolution and removed audio', async ({ page }, testInfo) => {
   await page.goto('/');
   const buffer = readFileSync(avi);

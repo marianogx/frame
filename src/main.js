@@ -1,4 +1,4 @@
-import { MAX_FILE_BYTES, conversionArgs, formatBytes, outputName, previewArgs } from './conversion.js';
+import { MAX_FILE_BYTES, MAX_PREVIEW_BYTES, conversionArgs, formatBytes, outputName, previewArgs } from './conversion.js';
 import { normalizeCameraAvi } from './avi.js';
 import { readDroppedFiles } from './drop.js';
 import { locale, t } from './i18n.js';
@@ -127,9 +127,9 @@ function notify(message, error = false) {
 function render() {
   previewObserver?.disconnect();
   thumbnailObserver?.disconnect();
-  const playbackPositions = new Map(Array.from($('#queue').querySelectorAll('video[data-item-id]'), (video) => [
+  const existingPreviews = new Map(Array.from($('#queue').querySelectorAll('video[data-item-id]'), (video) => [
     Number(video.dataset.itemId),
-    video.currentTime,
+    video,
   ]));
   $('#file-count').textContent = items.length;
   $('#drop-zone').classList.toggle('compact', items.length > 0);
@@ -171,21 +171,18 @@ function render() {
     const preview = document.createElement('div');
     preview.className = 'video-card-preview';
     if (item.previewUrl) {
-      const video = document.createElement('video');
-      video.src = item.previewUrl;
-      video.controls = true;
-      video.preload = 'auto';
-      video.playsInline = true;
-      video.autoplay = true;
-      video.muted = true;
-      video.loop = true;
-      video.dataset.itemId = item.id;
-      video.setAttribute('aria-label', t('previewDialogTitle', { name: item.file.name }));
-      const previousTime = playbackPositions.get(item.id);
-      if (previousTime > 0) {
-        video.addEventListener('loadedmetadata', () => {
-          if (Number.isFinite(video.duration)) video.currentTime = Math.min(previousTime, Math.max(0, video.duration - 0.1));
-        }, { once: true });
+      let video = existingPreviews.get(item.id);
+      if (!video) {
+        video = document.createElement('video');
+        video.src = item.previewUrl;
+        video.controls = true;
+        video.preload = 'none';
+        video.playsInline = true;
+        video.autoplay = true;
+        video.muted = true;
+        video.loop = true;
+        video.dataset.itemId = item.id;
+        video.setAttribute('aria-label', t('previewDialogTitle', { name: item.file.name }));
       }
       const expand = document.createElement('button');
       expand.className = 'preview-expand';
@@ -199,10 +196,11 @@ function render() {
       const previewButton = document.createElement('button');
       previewButton.className = 'preview-create';
       previewButton.type = 'button';
-      previewButton.disabled = busy || previewBusy || folderBusy || archiveBusy;
+      previewButton.disabled = busy || previewBusy || folderBusy || archiveBusy || item.previewStatus === 'unavailable';
       previewButton.textContent = item.previewStatus === 'loading'
         ? t('previewLoading')
-        : item.previewStatus === 'queued' ? t('previewQueued') : t('previewCreate');
+        : item.previewStatus === 'queued' ? t('previewQueued')
+        : item.previewStatus === 'unavailable' ? t('previewUnavailable') : t('previewCreate');
       previewButton.onclick = () => requestPreview(item);
       preview.append(previewButton);
     }
@@ -245,7 +243,7 @@ function render() {
       render();
     };
     row.append(remove);
-    if (!item.previewUrl && item.previewStatus !== 'error') previewObserver?.observe(preview);
+    if (!item.previewUrl && item.previewStatus !== 'error' && item.previewStatus !== 'unavailable') previewObserver?.observe(preview);
     return row;
   }));
   updatePreviewNavigation();
@@ -263,7 +261,19 @@ function addFiles(files) {
     const path = dropped.path || file.webkitRelativePath || file.name;
     const key = `${path}:${file.size}:${file.lastModified}`;
     if (!items.some((item) => item.key === key)) {
-      items.push({ id: ++nextId, key, file, path, status: 'ready', progress: 0 });
+      const tooLargeForPreview = file.size > MAX_PREVIEW_BYTES;
+      items.push({
+        id: ++nextId,
+        key,
+        file,
+        path,
+        status: 'ready',
+        progress: 0,
+        ...(tooLargeForPreview && {
+          previewStatus: 'unavailable',
+          previewError: t('previewTooLarge', { limit: formatBytes(MAX_PREVIEW_BYTES) }),
+        }),
+      });
     }
   }
   const messages = [];
@@ -349,6 +359,16 @@ async function getEngine() {
   return engine;
 }
 
+async function runEngineOperation(operation) {
+  try {
+    return await operation();
+  } catch (error) {
+    engine?.terminate();
+    engine = null;
+    throw error;
+  }
+}
+
 function openPreview(item) {
   const dialog = $('#preview-dialog');
   const video = $('#preview-dialog-video');
@@ -410,6 +430,12 @@ $('#preview-dialog').addEventListener('close', () => {
 
 function requestPreview(item, automatic = false) {
   if (busy || folderBusy || archiveBusy || item.previewUrl || item.previewStatus === 'queued' || item.previewStatus === 'loading') return;
+  if (item.file.size > MAX_PREVIEW_BYTES) {
+    item.previewStatus = 'unavailable';
+    item.previewError = t('previewTooLarge', { limit: formatBytes(MAX_PREVIEW_BYTES) });
+    render();
+    return;
+  }
   item.previewStatus = 'queued';
   item.previewAutomatic = automatic;
   previewQueue.push(item);
@@ -438,10 +464,10 @@ async function processPreviewQueue() {
       input = `preview-input-${item.id}.avi`;
       output = `preview-output-${item.id}.mp4`;
       const prepared = normalizeCameraAvi(new Uint8Array(await item.file.arrayBuffer()));
-      await ffmpeg.writeFile(input, prepared.data);
-      const code = await ffmpeg.exec(previewArgs(input, output));
+      await runEngineOperation(() => ffmpeg.writeFile(input, prepared.data));
+      const code = await runEngineOperation(() => ffmpeg.exec(previewArgs(input, output)));
       if (code !== 0) throw new Error(item.logs.slice(-4).join(' ').slice(0, 400) || t('unsupportedVideo'));
-      const data = await ffmpeg.readFile(output);
+      const data = await runEngineOperation(() => ffmpeg.readFile(output));
       if (!data.byteLength) throw new Error(t('emptyVideo'));
       item.previewUrl = URL.createObjectURL(new Blob([data], { type: 'video/mp4' }));
       item.previewStatus = 'ready';
@@ -455,7 +481,7 @@ async function processPreviewQueue() {
         engine = null;
       }
     } finally {
-      if (ffmpeg) {
+      if (ffmpeg && engine === ffmpeg) {
         for (const path of [input, output].filter(Boolean)) {
           try { await ffmpeg.deleteFile(path); }
           catch (error) { console.warn(`Could not release preview file ${path}`, error); }
@@ -476,11 +502,12 @@ $('#convert').onclick = async () => {
   const settings = { crf: Number($('#quality').value), resolution: $('#resolution').value, speed: $('#speed').value, audio: $('#audio').value };
   render();
   try {
-    const ffmpeg = await getEngine();
+    await getEngine();
     notify('');
     const pendingItems = items.filter((candidate) => candidate.status === 'ready' || candidate.status === 'error');
     for (const item of sortVideos(pendingItems, $('#sort-order').value, locale)) {
       if (cancelled) break;
+      const ffmpeg = await getEngine();
       active = item;
       item.status = 'working';
       item.progress = 0;
@@ -493,12 +520,12 @@ $('#convert').onclick = async () => {
       try {
         const prepared = normalizeCameraAvi(new Uint8Array(await item.file.arrayBuffer()));
         item.normalizedStreams = prepared.normalizedStreams;
-        await ffmpeg.writeFile(input, prepared.data);
+        await runEngineOperation(() => ffmpeg.writeFile(input, prepared.data));
         if (cancelled) break;
         item.phase = t('convertingPhase');
-        const code = await ffmpeg.exec(conversionArgs(input, output, settings));
+        const code = await runEngineOperation(() => ffmpeg.exec(conversionArgs(input, output, settings)));
         if (code !== 0) throw new Error(item.logs.slice(-4).join(' ').slice(0, 400) || t('unsupportedVideo'));
-        const data = await ffmpeg.readFile(output);
+        const data = await runEngineOperation(() => ffmpeg.readFile(output));
         if (cancelled) break;
         if (!data.byteLength) throw new Error(t('emptyVideo'));
         item.url = URL.createObjectURL(new Blob([data], { type: 'video/mp4' }));
@@ -511,7 +538,7 @@ $('#convert').onclick = async () => {
         item.status = 'error';
         item.error = t('conversionFailed', { error: error.message || String(error) });
       } finally {
-        if (!cancelled) {
+        if (!cancelled && engine === ffmpeg) {
           // A terminated engine releases its entire filesystem instead.
           for (const path of [input, output]) {
             try { await ffmpeg.deleteFile(path); }
