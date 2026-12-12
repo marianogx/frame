@@ -1,7 +1,7 @@
 export const MAX_FILE_BYTES = 500 * 1024 * 1024;
 
-export function outputName(file) {
-  const path = file.webkitRelativePath || file.name;
+export function outputName(file, relativePath) {
+  const path = relativePath || file.webkitRelativePath || file.name;
   return path.replace(/\.avi$/i, '.mp4');
 }
 
@@ -20,6 +20,24 @@ export function conversionArgs(input, output, settings) {
   if (settings.audio === 'remove') args.push('-an');
   else args.push('-c:a', 'aac', '-b:a', settings.audio);
   return [...args, '-movflags', '+faststart', '-y', output];
+}
+
+export function previewArgs(input, output) {
+  return [
+    '-i', input,
+    '-t', '8',
+    '-map', '0:v:0',
+    '-map', '0:a:0?',
+    '-vf', "scale=w='min(640,iw)':h='min(360,ih)':force_original_aspect_ratio=decrease:force_divisible_by=2",
+    '-c:v', 'libx264',
+    '-crf', '30',
+    '-preset', 'ultrafast',
+    '-pix_fmt', 'yuv420p',
+    '-c:a', 'aac',
+    '-b:a', '96k',
+    '-movflags', '+faststart',
+    '-y', output,
+  ];
 }
 
 export function formatBytes(bytes) {

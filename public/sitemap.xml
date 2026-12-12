@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:xhtml="http://www.w3.org/1999/xhtml">
+  <url>
+    <loc>https://marianogx.github.io/frame/</loc>
+    <xhtml:link rel="alternate" hreflang="en" href="https://marianogx.github.io/frame/" />
+    <xhtml:link rel="alternate" hreflang="es" href="https://marianogx.github.io/frame/es/" />
+    <xhtml:link rel="alternate" hreflang="pt" href="https://marianogx.github.io/frame/pt/" />
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://marianogx.github.io/frame/" />
+  </url>
+  <url>
+    <loc>https://marianogx.github.io/frame/es/</loc>
+    <xhtml:link rel="alternate" hreflang="en" href="https://marianogx.github.io/frame/" />
+    <xhtml:link rel="alternate" hreflang="es" href="https://marianogx.github.io/frame/es/" />
+    <xhtml:link rel="alternate" hreflang="pt" href="https://marianogx.github.io/frame/pt/" />
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://marianogx.github.io/frame/" />
+  </url>
+  <url>
+    <loc>https://marianogx.github.io/frame/pt/</loc>
+    <xhtml:link rel="alternate" hreflang="en" href="https://marianogx.github.io/frame/" />
+    <xhtml:link rel="alternate" hreflang="es" href="https://marianogx.github.io/frame/es/" />
+    <xhtml:link rel="alternate" hreflang="pt" href="https://marianogx.github.io/frame/pt/" />
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://marianogx.github.io/frame/" />
+  </url>
+</urlset>

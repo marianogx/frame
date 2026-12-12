@@ -1,7 +1,11 @@
-import { MAX_FILE_BYTES, conversionArgs, formatBytes, outputName } from './conversion.js';
+import { MAX_FILE_BYTES, conversionArgs, formatBytes, outputName, previewArgs } from './conversion.js';
 import { normalizeCameraAvi } from './avi.js';
+import { readDroppedFiles } from './drop.js';
+import { locale, t } from './i18n.js';
+import { totalProgress } from './progress.js';
 import './style.css';
 
+const basePath = import.meta.env.BASE_URL;
 const icons = {
   mark: '<rect x="4" y="4" width="16" height="16" rx="5"/><path d="m10 8 6 4-6 4Z"/>',
   folder: '<path d="M3 7a2 2 0 0 1 2-2h5l2 2h7a2 2 0 0 1 2 2v10H3Z"/><path d="M3 10h18"/>',
@@ -12,50 +16,59 @@ const icons = {
   shield: '<path d="m12 3 8 3v6c0 5-8 9-8 9S4 17 4 12V6Z"/><path d="m8 12 3 3 5-6"/>',
   close: '<path d="m6 6 12 12M6 18 18 6"/>',
   check: '<path d="m5 12 4 4L19 6"/>',
+  expand: '<path d="M8 3H5a2 2 0 0 0-2 2v3m13-5h3a2 2 0 0 1 2 2v3M3 16v3a2 2 0 0 0 2 2h3m8 0h3a2 2 0 0 0 2-2v-3"/>',
 };
 const icon = (name, cls = '') => `<svg class="icon ${cls}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${icons[name]}</svg>`;
 document.querySelector('#app').innerHTML = `
-  <header class="topbar"><a class="brand" href="/" aria-label="Frame home">${icon('mark')}frame<span class="brand-dot">.</span></a><span class="local-badge"><span></span> Runs on your device</span></header>
+  <header class="topbar"><a class="brand" href="${basePath}" aria-label="Frame home">${icon('mark')}frame<span class="brand-dot">.</span></a><div class="topbar-tools"><nav class="language-switch" aria-label="${t('language')}"><a href="${basePath}" lang="en" ${locale === 'en' ? 'aria-current="page"' : ''}>EN</a><a href="${basePath}es/" lang="es" ${locale === 'es' ? 'aria-current="page"' : ''}>ES</a><a href="${basePath}pt/" lang="pt" ${locale === 'pt' ? 'aria-current="page"' : ''}>PT</a></nav><span class="local-badge"><span></span> ${t('runningDevice')}</span></div></header>
   <main>
-    <div class="intro"><span class="eyebrow">LESS FORMAT FRICTION</span><h1>Your videos.<br>A more useful format.</h1><p>Turn AVI files into ready-to-share MP4s.<br>Same memories. More places to play them.</p></div>
+    <div class="intro"><span class="eyebrow">${t('eyebrow')}</span><h1>${t('headline')}</h1><p>${t('intro')}</p></div>
     <div class="workspace">
       <section class="queue-panel" aria-labelledby="queue-title">
-        <div class="panel-heading"><div><h2 id="queue-title">Your videos <span id="file-count" class="count">0</span></h2><p>Select a folder or add individual AVI files.</p></div><button id="add-files" class="button subtle small">${icon('plus')} Add files</button></div>
+        <div class="panel-heading"><div><h2 id="queue-title">${t('queueTitle')} <span id="file-count" class="count">0</span></h2><p>${t('selectDescription')}</p></div><button id="add-files" class="button subtle small">${icon('plus')} ${t('addFiles')}</button></div>
         <input id="folder-input" type="file" webkitdirectory multiple hidden />
         <input id="file-input" type="file" accept=".avi" multiple hidden />
         <div id="drop-zone" class="drop-zone">
           <div class="folder-art">${icon('folder')}</div>
-          <h3>A new chapter for your old videos</h3>
-          <p>Drop AVI files here, or choose a folder.<br>Subfolders are included. Originals stay untouched.</p>
-          <button id="choose-folder" class="button dark">${icon('folder')} Choose a folder</button>
-          <span class="drop-note">AVI in <span aria-hidden="true">→</span> MP4 out. Nothing uploaded.</span>
+          <h3>${t('dropTitle')}</h3>
+          <p>${t('dropDescription')}</p>
+          <button id="choose-folder" class="button dark">${icon('folder')} ${t('chooseFolder')}</button>
+          <span class="drop-note">${t('dropNote')}</span>
         </div>
-        <div id="queue" class="queue" aria-label="Video queue"></div>
-        <div id="queue-footer" class="queue-footer" hidden><span id="queue-summary"></span><button id="clear" class="text-button">Clear list</button></div>
+        <div id="overall-progress" class="overall-progress" hidden>
+          <div class="overall-progress-heading"><span id="overall-progress-label">${t('overallProgress')}</span><strong id="overall-progress-value">0%</strong></div>
+          <progress id="overall-progress-bar" max="100" value="0" aria-label="${t('overallProgress')}"></progress>
+        </div>
+        <div id="queue" class="queue" aria-label="${t('queueLabel')}"></div>
+        <div id="queue-footer" class="queue-footer" hidden><span id="queue-summary"></span><button id="clear" class="text-button">${t('clearList')}</button></div>
         <div id="notice" class="notice" role="status" aria-live="polite" hidden></div>
-        <div class="bottom-note">${icon('shield')}<p><strong>Private by design</strong><br>Conversion happens in this browser, not on a server.</p></div>
+        <div class="bottom-note">${icon('shield')}<p><strong>${t('privateTitle')}</strong><br>${t('privateDescription')}</p></div>
       </section>
       <aside class="settings-panel" aria-labelledby="settings-title">
-        <div class="settings-heading"><span class="step-number">01</span><h2 id="settings-title">Make it yours</h2></div>
-        <label class="field-label" for="quality">Video quality <output id="quality-value" for="quality">Balanced</output></label>
+        <div class="settings-heading"><span class="step-number">01</span><h2 id="settings-title">${t('settingsTitle')}</h2></div>
+        <label class="field-label" for="quality">${t('videoQuality')} <output id="quality-value" for="quality">${t('qualityBalanced')}</output></label>
         <input id="quality" type="range" min="18" max="30" value="23" step="1" />
-        <div class="range-labels"><span>Higher quality</span><span>Smaller file</span></div>
-        <p id="quality-hint" class="field-hint">A good balance of clarity and file size. CRF 23.</p>
-        <label class="field-label" for="resolution">Resolution</label>
-        <select id="resolution"><option value="original">Same as source</option><option value="1080">Up to 1080p</option><option value="720">Up to 720p</option><option value="480">Up to 480p</option></select>
-        <label class="field-label" for="speed">Conversion speed</label>
-        <select id="speed"><option value="ultrafast">Fast · larger files</option><option value="veryfast" selected>Balanced</option><option value="medium">Slower · smaller files</option></select>
-        <label class="field-label" for="audio">Audio</label>
-        <select id="audio"><option value="192k">High quality · 192 kbps</option><option value="128k" selected>Standard · 128 kbps</option><option value="remove">Remove audio</option></select>
-        <div class="output-format"><span>OUTPUT FORMAT</span><strong>MP4 <small>H.264 + AAC*</small></strong><p>*If the source has audio and audio is kept.</p></div>
-        <button id="convert" class="button primary" disabled>Convert videos ${icon('arrow')}</button>
-        <button id="cancel" class="button subtle" hidden>Stop conversion</button>
-        <button id="download-all" class="button subtle" hidden>${icon('download')} Download all as ZIP</button>
-        <p class="settings-note">Keep this tab open while converting.<br>Large videos can take a while.</p>
+        <div class="range-labels"><span>${t('higherQuality')}</span><span>${t('smallerFile')}</span></div>
+        <p id="quality-hint" class="field-hint">${t('qualityHintBalanced', { value: 23 })}</p>
+        <label class="field-label" for="resolution">${t('resolution')}</label>
+        <select id="resolution"><option value="original">${t('resolutionOriginal')}</option><option value="1080">${t('resolution1080')}</option><option value="720">${t('resolution720')}</option><option value="480">${t('resolution480')}</option></select>
+        <label class="field-label" for="speed">${t('speed')}</label>
+        <select id="speed"><option value="ultrafast">${t('speedFast')}</option><option value="veryfast" selected>${t('speedBalanced')}</option><option value="medium">${t('speedSlow')}</option></select>
+        <label class="field-label" for="audio">${t('audio')}</label>
+        <select id="audio"><option value="192k">${t('audioHigh')}</option><option value="128k" selected>${t('audioStandard')}</option><option value="remove">${t('audioRemove')}</option></select>
+        <div class="output-format"><span>${t('outputFormat')}</span><strong>MP4 <small>H.264 + AAC*</small></strong><p>${t('outputNote')}</p></div>
+        <button id="convert" class="button primary" disabled>${t('convert')} ${icon('arrow')}</button>
+        <button id="cancel" class="button subtle" hidden>${t('stop')}</button>
+        <button id="download-all" class="button subtle" hidden>${icon('download')} ${t('downloadZip')}</button>
+        <p class="settings-note">${t('settingsNote')}</p>
       </aside>
     </div>
-    <footer><span>A little less friction. A little more play.</span><span>LOCAL CONVERSION <span class="footer-dot">/</span> NO UPLOADS</span></footer>
-    <details class="help"><summary>Good to know</summary><p>Use a current Chrome, Edge, Firefox, or Safari. Folder selection depends on browser support; individual files always work. Files are processed one at a time in browser memory, with a 500 MB per-file limit. Memory-heavy videos may still exceed your device's limits. Download completed files before closing or refreshing this tab. The ZIP keeps source subfolders and uses additional memory. AVI is a container; damaged files or unsupported codecs may not convert. Quality settings cannot recover detail missing in the original.</p></details>
+    <footer><span>${t('footerSlogan')}</span><span>${t('footerPrivacy')}</span></footer>
+    <details class="help"><summary>${t('helpTitle')}</summary><p>${t('help')}</p></details>
+    <dialog id="preview-dialog" class="preview-dialog" aria-labelledby="preview-dialog-title">
+      <div class="preview-dialog-heading"><h2 id="preview-dialog-title"></h2><button id="preview-dialog-close" class="icon-button" aria-label="${t('previewDialogClose')}">${icon('close')}</button></div>
+      <video id="preview-dialog-video" controls playsinline></video>
+    </dialog>
   </main>`;
 
 const $ = (selector) => document.querySelector(selector);
@@ -63,7 +76,11 @@ let items = [];
 let nextId = 0;
 let engine = null;
 let active = null;
+let previewActive = null;
+let dialogItemId = null;
 let busy = false;
+let previewBusy = false;
+let folderBusy = false;
 let cancelled = false;
 let archiveBusy = false;
 
@@ -76,59 +93,100 @@ function notify(message, error = false) {
 function render() {
   $('#file-count').textContent = items.length;
   $('#drop-zone').classList.toggle('compact', items.length > 0);
+  $('#overall-progress').hidden = !busy;
+  const progress = totalProgress(items);
+  const activePosition = active ? items.indexOf(active) + 1 : 0;
+  $('#overall-progress-label').textContent = activePosition
+    ? t('videoPosition', { current: activePosition, total: items.length })
+    : t('overallProgress');
+  $('#overall-progress-value').textContent = `${progress}%`;
+  $('#overall-progress-bar').value = progress;
+  $('#overall-progress-bar').setAttribute('aria-valuetext', `${progress}%`);
   $('#queue-footer').hidden = items.length === 0;
-  $('#queue-summary').textContent = `${items.length} video${items.length === 1 ? '' : 's'} · ${formatBytes(items.reduce((sum, item) => sum + item.file.size, 0))} total`;
-  $('#convert').disabled = busy || archiveBusy || !items.some((item) => item.status === 'ready' || item.status === 'error');
-  $('#convert').innerHTML = busy ? 'Converting in your browser…' : `Convert videos ${icon('arrow')}`;
+  const totalSize = formatBytes(items.reduce((sum, item) => sum + item.file.size, 0));
+  $('#queue-summary').textContent = t(items.length === 1 ? 'queueSummarySingle' : 'queueSummary', { count: items.length, size: totalSize });
+  $('#convert').disabled = busy || previewBusy || folderBusy || archiveBusy || !items.some((item) => item.status === 'ready' || item.status === 'error');
+  $('#convert').innerHTML = `${busy ? t('converting') : t('convert')} ${busy ? '' : icon('arrow')}`;
   $('#cancel').hidden = !busy;
   $('#download-all').hidden = !items.some((item) => item.status === 'done');
-  $('#download-all').disabled = busy || archiveBusy;
+  $('#download-all').disabled = busy || previewBusy || folderBusy || archiveBusy;
   for (const selector of ['#clear', '#add-files', '#choose-folder', '#quality', '#resolution', '#speed', '#audio']) {
-    $(selector).disabled = busy || archiveBusy;
+    $(selector).disabled = busy || previewBusy || folderBusy || archiveBusy;
   }
   $('#queue').replaceChildren(...items.map((item) => {
     const row = document.createElement('article');
-    row.className = 'video-row';
-    const glyph = document.createElement('span');
-    glyph.className = `file-icon ${item.status === 'done' ? 'finished' : ''}`;
-    glyph.innerHTML = icon(item.status === 'done' ? 'check' : 'film');
-    const content = document.createElement('div');
-    content.className = 'file-info';
+    row.className = 'video-card';
     const title = document.createElement('strong');
+    title.className = 'video-card-title';
     title.textContent = item.file.name;
-    title.title = item.file.webkitRelativePath || item.file.name;
+    title.title = item.path || item.file.webkitRelativePath || item.file.name;
     const subtitle = document.createElement('span');
-    subtitle.className = item.status === 'error' ? 'file-error' : '';
+    subtitle.className = `video-card-subtitle ${item.status === 'error' ? 'file-error' : ''}`;
     subtitle.textContent = item.status === 'done'
-      ? `${formatBytes(item.file.size)} → ${formatBytes(item.size)} · MP4 ready${item.normalizedStreams ? ' · Camera header normalized' : ''}`
+      ? t('doneSubtitle', { input: formatBytes(item.file.size), output: formatBytes(item.size), normalized: item.normalizedStreams ? t('normalizedCamera') : '' })
       : item.status === 'error' ? item.error
-      : item.status === 'working' ? `${item.progress}% · ${item.phase || 'Converting'}`
-      : `${formatBytes(item.file.size)} · Ready to convert`;
+      : item.status === 'working' ? `${item.progress}% · ${item.phase || t('convertingPhase')}`
+      : `${formatBytes(item.file.size)} · ${t('readyToConvert')}`;
+    const preview = document.createElement('div');
+    preview.className = 'video-card-preview';
+    if (item.previewUrl) {
+      const video = document.createElement('video');
+      video.src = item.previewUrl;
+      video.controls = true;
+      video.preload = 'metadata';
+      video.playsInline = true;
+      video.setAttribute('aria-label', t('previewDialogTitle', { name: item.file.name }));
+      const expand = document.createElement('button');
+      expand.className = 'preview-expand';
+      expand.type = 'button';
+      expand.innerHTML = icon('expand');
+      expand.setAttribute('aria-label', t('previewExpand', { name: item.file.name }));
+      expand.onclick = () => openPreview(item);
+      preview.append(video, expand);
+    } else {
+      const previewButton = document.createElement('button');
+      previewButton.className = 'preview-create';
+      previewButton.type = 'button';
+      previewButton.disabled = busy || previewBusy || folderBusy || archiveBusy;
+      previewButton.textContent = item.previewStatus === 'loading' ? t('previewLoading') : t('previewCreate');
+      previewButton.onclick = () => createPreview(item);
+      preview.append(previewButton);
+    }
+    const content = document.createElement('div');
+    content.className = 'video-card-info';
     content.append(title, subtitle);
     if (item.status === 'working') {
       const progress = document.createElement('progress');
       progress.max = 100;
       progress.value = item.progress;
-      progress.setAttribute('aria-label', `Conversion progress for ${item.file.name}`);
+      progress.setAttribute('aria-label', t('progressFor', { name: item.file.name }));
       content.append(progress);
     }
-    row.append(glyph, content);
+    if (item.previewError) {
+      const previewError = document.createElement('span');
+      previewError.className = 'preview-error';
+      previewError.textContent = t('previewFailed', { error: item.previewError });
+      content.append(previewError);
+    }
+    row.append(preview, content);
     if (item.status === 'done') {
       const link = document.createElement('a');
       link.className = 'icon-button download-link';
       link.href = item.url;
-      link.download = outputName(item.file).split('/').pop();
-      link.setAttribute('aria-label', `Download ${link.download}`);
+      link.download = outputName(item.file, item.path).split('/').pop();
+      link.setAttribute('aria-label', t('downloadFile', { name: link.download }));
       link.innerHTML = icon('download');
       row.append(link);
     }
     const remove = document.createElement('button');
-    remove.className = 'icon-button';
-    remove.disabled = busy || archiveBusy;
-    remove.setAttribute('aria-label', `Remove ${item.file.name}`);
+    remove.className = 'icon-button video-card-remove';
+    remove.disabled = busy || previewBusy || folderBusy || archiveBusy;
+    remove.setAttribute('aria-label', t('removeFile', { name: item.file.name }));
     remove.innerHTML = icon('close');
     remove.onclick = () => {
       if (item.url) URL.revokeObjectURL(item.url);
+      if (item.previewUrl) URL.revokeObjectURL(item.previewUrl);
+      if (dialogItemId === item.id) $('#preview-dialog').close();
       items = items.filter((candidate) => candidate !== item);
       render();
     };
@@ -138,20 +196,22 @@ function render() {
 }
 
 function addFiles(files) {
-  if (busy || archiveBusy) return;
+  if (busy || previewBusy || folderBusy || archiveBusy) return;
   let skipped = 0;
   let oversized = 0;
-  for (const file of files) {
+  for (const dropped of files) {
+    const file = dropped.file ?? dropped;
     if (!/\.avi$/i.test(file.name)) { skipped++; continue; }
     if (file.size > MAX_FILE_BYTES) { oversized++; continue; }
-    const key = `${file.webkitRelativePath || file.name}:${file.size}:${file.lastModified}`;
+    const path = dropped.path || file.webkitRelativePath || file.name;
+    const key = `${path}:${file.size}:${file.lastModified}`;
     if (!items.some((item) => item.key === key)) {
-      items.push({ id: ++nextId, key, file, status: 'ready', progress: 0 });
+      items.push({ id: ++nextId, key, file, path, status: 'ready', progress: 0 });
     }
   }
   const messages = [];
-  if (skipped) messages.push(`Skipped ${skipped} non-AVI file(s).`);
-  if (oversized) messages.push(`Skipped ${oversized} file(s) over the 500 MB browser limit.`);
+  if (skipped) messages.push(t('skippedNonAvi', { count: skipped }));
+  if (oversized) messages.push(t('skippedLarge', { count: oversized }));
   notify(messages.join(' '), oversized > 0);
   render();
 }
@@ -167,26 +227,46 @@ for (const selector of ['#folder-input', '#file-input']) {
 for (const type of ['dragenter', 'dragover']) {
   $('#drop-zone').addEventListener(type, (event) => {
     event.preventDefault();
-    if (!busy) $('#drop-zone').classList.add('dragging');
+    if (!busy && !previewBusy && !folderBusy && !archiveBusy) $('#drop-zone').classList.add('dragging');
   });
 }
 $('#drop-zone').addEventListener('dragleave', () => $('#drop-zone').classList.remove('dragging'));
 $('#drop-zone').addEventListener('drop', (event) => {
   event.preventDefault();
   $('#drop-zone').classList.remove('dragging');
-  addFiles(event.dataTransfer.files);
+  if (busy || previewBusy || folderBusy || archiveBusy) return;
+  const entries = Array.from(event.dataTransfer.items || [])
+    .map((item) => item.webkitGetAsEntry?.() || item.getAsEntry?.())
+    .filter(Boolean);
+  const fallbackFiles = Array.from(event.dataTransfer.files || []);
+  folderBusy = true;
+  notify(t('readingFolder'));
+  render();
+  readDroppedFiles(entries, fallbackFiles)
+    .then((files) => {
+      folderBusy = false;
+      addFiles(files);
+    })
+    .catch((error) => notify(t('folderReadFailed', { error: error.message || String(error) }), true))
+    .finally(() => {
+      folderBusy = false;
+      render();
+    });
 });
 $('#clear').onclick = () => {
   for (const item of items) if (item.url) URL.revokeObjectURL(item.url);
+  for (const item of items) if (item.previewUrl) URL.revokeObjectURL(item.previewUrl);
+  if ($('#preview-dialog').open) $('#preview-dialog').close();
   items = [];
   notify('');
   render();
 };
 $('#quality').oninput = () => {
   const value = Number($('#quality').value);
-  const label = value <= 20 ? 'High quality' : value <= 25 ? 'Balanced' : 'Smaller file';
+  const label = value <= 20 ? t('qualityHigh') : value <= 25 ? t('qualityBalanced') : t('qualitySmaller');
   $('#quality-value').textContent = label;
-  $('#quality-hint').textContent = `${value <= 20 ? 'More detail, with larger output files.' : value <= 25 ? 'A good balance of clarity and file size.' : 'Less detail, with smaller output files.'} CRF ${value}.`;
+  const hint = value <= 20 ? 'qualityHintHigh' : value <= 25 ? 'qualityHintBalanced' : 'qualityHintSmall';
+  $('#quality-hint').textContent = t(hint, { value });
 };
 
 async function getEngine() {
@@ -205,16 +285,85 @@ async function getEngine() {
   });
   engine.on('log', ({ message }) => {
     if (active) active.logs = [...(active.logs || []), message].slice(-8);
+    else if (previewActive) previewActive.logs = [...(previewActive.logs || []), message].slice(-8);
   });
   await engine.load({ coreURL, wasmURL });
   return engine;
 }
 
+function openPreview(item) {
+  const dialog = $('#preview-dialog');
+  const video = $('#preview-dialog-video');
+  for (const player of $('#queue').querySelectorAll('video')) player.pause();
+  dialogItemId = item.id;
+  $('#preview-dialog-title').textContent = t('previewDialogTitle', { name: item.file.name });
+  video.src = item.previewUrl;
+  dialog.showModal();
+}
+
+$('#preview-dialog-close').onclick = () => $('#preview-dialog').close();
+$('#preview-dialog').addEventListener('click', (event) => {
+  if (event.target === $('#preview-dialog')) $('#preview-dialog').close();
+});
+$('#preview-dialog').addEventListener('close', () => {
+  const video = $('#preview-dialog-video');
+  video.pause();
+  video.removeAttribute('src');
+  video.load();
+  dialogItemId = null;
+});
+
+async function createPreview(item) {
+  if (busy || previewBusy || folderBusy || archiveBusy || item.previewUrl) return;
+  previewBusy = true;
+  previewActive = item;
+  item.previewStatus = 'loading';
+  item.previewError = '';
+  item.logs = [];
+  notify(t('previewLoading'));
+  render();
+  let ffmpeg;
+  let input;
+  let output;
+  try {
+    ffmpeg = await getEngine();
+    input = `preview-input-${item.id}.avi`;
+    output = `preview-output-${item.id}.mp4`;
+    const prepared = normalizeCameraAvi(new Uint8Array(await item.file.arrayBuffer()));
+    await ffmpeg.writeFile(input, prepared.data);
+    const code = await ffmpeg.exec(previewArgs(input, output));
+    if (code !== 0) throw new Error(item.logs.slice(-4).join(' ').slice(0, 400) || t('unsupportedVideo'));
+    const data = await ffmpeg.readFile(output);
+    if (!data.byteLength) throw new Error(t('emptyVideo'));
+    item.previewUrl = URL.createObjectURL(new Blob([data], { type: 'video/mp4' }));
+    item.previewStatus = 'ready';
+    notify('');
+  } catch (error) {
+    item.previewStatus = 'error';
+    item.previewError = error.message || String(error);
+    notify(t('previewFailed', { error: item.previewError }), true);
+    if (engine && !engine.loaded) {
+      engine.terminate();
+      engine = null;
+    }
+  } finally {
+    if (ffmpeg) {
+      for (const path of [input, output].filter(Boolean)) {
+        try { await ffmpeg.deleteFile(path); }
+        catch (error) { console.warn(`Could not release preview file ${path}`, error); }
+      }
+    }
+    previewActive = null;
+    previewBusy = false;
+    render();
+  }
+}
+
 $('#convert').onclick = async () => {
-  if (busy) return;
+  if (busy || previewBusy) return;
   busy = true;
   cancelled = false;
-  notify('Loading the local conversion engine. No videos leave your device.');
+  notify(t('loadingEngine'));
   const settings = { crf: Number($('#quality').value), resolution: $('#resolution').value, speed: $('#speed').value, audio: $('#audio').value };
   render();
   try {
@@ -225,7 +374,7 @@ $('#convert').onclick = async () => {
       active = item;
       item.status = 'working';
       item.progress = 0;
-      item.phase = 'Reading video';
+      item.phase = t('readingVideo');
       item.logs = [];
       render();
       const input = `input-${item.id}.avi`;
@@ -236,12 +385,12 @@ $('#convert').onclick = async () => {
         item.normalizedStreams = prepared.normalizedStreams;
         await ffmpeg.writeFile(input, prepared.data);
         if (cancelled) break;
-        item.phase = 'Converting';
+        item.phase = t('convertingPhase');
         const code = await ffmpeg.exec(conversionArgs(input, output, settings));
-        if (code !== 0) throw new Error(item.logs.slice(-4).join(' ').slice(0, 400) || 'The video codec may be unsupported, or the file may be damaged.');
+        if (code !== 0) throw new Error(item.logs.slice(-4).join(' ').slice(0, 400) || t('unsupportedVideo'));
         const data = await ffmpeg.readFile(output);
         if (cancelled) break;
-        if (!data.byteLength) throw new Error('The converter returned an empty video.');
+        if (!data.byteLength) throw new Error(t('emptyVideo'));
         item.url = URL.createObjectURL(new Blob([data], { type: 'video/mp4' }));
         item.size = data.byteLength;
         item.status = 'done';
@@ -250,7 +399,7 @@ $('#convert').onclick = async () => {
         if (cancelled) { item.status = 'ready'; break; }
         failed = true;
         item.status = 'error';
-        item.error = `Conversion failed: ${error.message || String(error)}`;
+        item.error = t('conversionFailed', { error: error.message || String(error) });
       } finally {
         if (!cancelled) {
           // A terminated engine releases its entire filesystem instead.
@@ -267,11 +416,11 @@ $('#convert').onclick = async () => {
     }
     if (!cancelled) {
       const failures = items.filter((item) => item.status === 'error').length;
-      notify(failures ? `${failures} video(s) could not be converted. Review the error, then retry or remove them.` : 'All set. Your MP4s are ready to download.', failures > 0);
+      notify(failures ? t('batchFailed', { count: failures }) : t('allReady'), failures > 0);
     }
   } catch (error) {
     if (!cancelled) {
-      notify(`Could not start conversion: ${error.message || String(error)}. Try reloading this page.`, true);
+      notify(t('startFailed', { error: error.message || String(error) }), true);
       engine?.terminate();
       engine = null;
     }
@@ -287,18 +436,19 @@ $('#cancel').onclick = () => {
   cancelled = true;
   engine?.terminate();
   engine = null;
-  notify('Conversion stopped. Completed downloads are still available; remaining videos can be restarted.');
+  notify(t('stopped'));
 };
 
 $('#download-all').onclick = async () => {
+  if (busy || previewBusy || folderBusy || archiveBusy) return;
   archiveBusy = true;
   render();
-  notify('Preparing your ZIP locally. This needs extra memory; individual downloads are also available.');
+  notify(t('preparingZip'));
   try {
     const { zip } = await import('fflate');
     const files = Object.create(null);
     for (const item of items.filter((candidate) => candidate.status === 'done')) {
-      const safePath = outputName(item.file).split('/').filter((part) => part && part !== '.' && part !== '..').join('/');
+      const safePath = outputName(item.file, item.path).split('/').filter((part) => part && part !== '.' && part !== '..').join('/');
       let name = safePath;
       let suffix = 2;
       while (Object.hasOwn(files, name)) name = safePath.replace(/\.mp4$/i, ` (${suffix++}).mp4`);
@@ -311,9 +461,9 @@ $('#download-all').onclick = async () => {
     link.download = 'frame-videos.zip';
     link.click();
     setTimeout(() => URL.revokeObjectURL(url), 60_000);
-    notify('ZIP prepared. Check your browser downloads.');
+    notify(t('zipReady'));
   } catch (error) {
-    notify(`Could not create ZIP: ${error.message || String(error)}. Download videos individually instead.`, true);
+    notify(t('zipFailed', { error: error.message || String(error) }), true);
   } finally {
     archiveBusy = false;
     render();
@@ -321,7 +471,7 @@ $('#download-all').onclick = async () => {
 };
 
 window.addEventListener('beforeunload', (event) => {
-  if (busy || archiveBusy || items.some((item) => item.status === 'done')) {
+  if (busy || previewBusy || folderBusy || archiveBusy || items.some((item) => item.status === 'done')) {
     event.preventDefault();
     event.returnValue = '';
   }

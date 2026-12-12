@@ -138,7 +138,7 @@ test('camera AVI converts at default settings with main video and audio intact',
   await page.locator('#file-input').setInputFiles(path);
   await page.getByRole('button', { name: 'Convert videos' }).click();
   await expect(page.locator('.download-link')).toBeVisible({ timeout: 260_000 });
-  await expect(page.locator('.file-info')).toContainText('Camera header normalized');
+  await expect(page.locator('.video-card-info')).toContainText('Camera header normalized');
   const pending = page.waitForEvent('download');
   await page.locator('.download-link').click();
   const download = await pending;
