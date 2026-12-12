@@ -38,10 +38,13 @@ test('quality controls generate real encoder settings and even bounded dimension
 
 test('folder selection converts locally, downloads MP4 and ZIP, and preserves subfolders', async ({ page }, testInfo) => {
   const externalRequests = [];
+  const scriptRequests = [];
   page.on('request', (request) => {
     if (/^https?:/.test(request.url()) && !request.url().startsWith('http://127.0.0.1:8878/')) externalRequests.push(request.url());
+    if (request.resourceType() === 'script') scriptRequests.push(request.url());
   });
   await page.goto('/');
+  const initialScripts = new Set(scriptRequests);
   await expect(page.getByRole('button', { name: 'Convert videos' })).toBeDisabled();
   await page.locator('#folder-input').setInputFiles(join(fixtureRoot, 'memories'));
   await expect(page.locator('#file-count')).toHaveText('1');
@@ -52,6 +55,7 @@ test('folder selection converts locally, downloads MP4 and ZIP, and preserves su
   await page.getByRole('button', { name: 'Convert videos' }).click();
   const downloadLink = page.getByRole('link', { name: 'Download sample.mp4' });
   await expect(downloadLink).toBeVisible({ timeout: 90_000 });
+  expect(scriptRequests.some((url) => !initialScripts.has(url))).toBe(true);
   const downloadPromise = page.waitForEvent('download');
   await downloadLink.click();
   const download = await downloadPromise;
@@ -62,9 +66,11 @@ test('folder selection converts locally, downloads MP4 and ZIP, and preserves su
   expect(probe.streams.find((stream) => stream.codec_type === 'video').codec_name).toBe('h264');
   expect(probe.streams.find((stream) => stream.codec_type === 'audio').codec_name).toBe('aac');
   execFileSync('ffmpeg', ['-v', 'error', '-i', saved, '-f', 'null', '-']);
+  const scriptsBeforeZip = new Set(scriptRequests);
   const zipPromise = page.waitForEvent('download');
   await page.getByRole('button', { name: 'Download all as ZIP' }).click();
   const archive = await zipPromise;
+  expect(scriptRequests.some((url) => !scriptsBeforeZip.has(url))).toBe(true);
   const zipPath = testInfo.outputPath('videos.zip');
   await archive.saveAs(zipPath);
   const entries = unzipSync(readFileSync(zipPath));

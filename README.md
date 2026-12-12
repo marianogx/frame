@@ -31,6 +31,8 @@ The static production site is in `dist`. Serve it over HTTP, not `file://`.
 - Conversion is sequential and uses browser memory. A 500 MB per-file guard
   reduces memory pressure but is not a guarantee: some smaller files can exceed
   device/browser limits. ZIP export requires additional memory.
+- The conversion engine loads only when you start converting; ZIP support loads
+  only when you export an archive.
 - Download results before closing/reloading the tab. Originals are never changed.
 - Output is H.264 video with AAC audio (if present and kept), using an even
   resolution for compatibility. Resolution caps never upscale a source.

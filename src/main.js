@@ -1,7 +1,3 @@
-import { FFmpeg } from '@ffmpeg/ffmpeg';
-import coreURL from '@ffmpeg/core?url';
-import wasmURL from '@ffmpeg/core/wasm?url';
-import { zip } from 'fflate';
 import { MAX_FILE_BYTES, conversionArgs, formatBytes, outputName } from './conversion.js';
 import { normalizeCameraAvi } from './avi.js';
 import './style.css';
@@ -195,6 +191,11 @@ $('#quality').oninput = () => {
 
 async function getEngine() {
   if (engine?.loaded) return engine;
+  const [{ FFmpeg }, { default: coreURL }, { default: wasmURL }] = await Promise.all([
+    import('@ffmpeg/ffmpeg'),
+    import('@ffmpeg/core?url'),
+    import('@ffmpeg/core/wasm?url'),
+  ]);
   engine = new FFmpeg();
   engine.on('progress', ({ progress }) => {
     if (active) {
@@ -294,6 +295,7 @@ $('#download-all').onclick = async () => {
   render();
   notify('Preparing your ZIP locally. This needs extra memory; individual downloads are also available.');
   try {
+    const { zip } = await import('fflate');
     const files = Object.create(null);
     for (const item of items.filter((candidate) => candidate.status === 'done')) {
       const safePath = outputName(item.file).split('/').filter((part) => part && part !== '.' && part !== '..').join('/');
