@@ -31,15 +31,6 @@ document.querySelector('#app').innerHTML = `
     <div class="workspace">
       <section class="queue-panel" aria-labelledby="queue-title">
         <div class="panel-heading"><div><h2 id="queue-title">${t('queueTitle')} <span id="file-count" class="count">0</span></h2><p>${t('selectDescription')}</p></div></div>
-        <div class="queue-toolbar">
-          <label for="sort-order">${t('sortBy')}</label>
-          <select id="sort-order">
-            <option value="name">${t('sortName')}</option>
-            <option value="date-newest">${t('sortNewest')}</option>
-            <option value="date-oldest">${t('sortOldest')}</option>
-          </select>
-          <span class="sort-note">${t('sortDateNote')}</span>
-        </div>
         <input id="folder-input" type="file" webkitdirectory multiple hidden />
         <input id="file-input" type="file" accept=".avi" multiple hidden />
         <div id="drop-zone" class="drop-zone">
@@ -51,6 +42,14 @@ document.querySelector('#app').innerHTML = `
         </div>
         <div class="queue-bar">
           <div id="queue-footer" class="queue-footer" hidden><span id="queue-summary"></span><button id="clear" class="text-button">${t('clearList')}</button></div>
+          <div class="queue-toolbar">
+            <label for="sort-order">${t('sortBy')}</label>
+            <select id="sort-order">
+              <option value="name">${t('sortName')}</option>
+              <option value="date-newest">${t('sortNewest')}</option>
+              <option value="date-oldest">${t('sortOldest')}</option>
+            </select>
+          </div>
           <button id="add-files" class="button subtle small">${icon('plus')} ${t('addFiles')}</button>
         </div>
         <div id="overall-progress" class="overall-progress" hidden>

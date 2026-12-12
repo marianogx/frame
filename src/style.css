@@ -30,10 +30,9 @@ h1 { font-size: clamp(36px, 4vw, 52px); line-height: 1.1; letter-spacing: -2px; 
 h2 { font-size: 17px; font-weight: 650; letter-spacing: -.4px; margin: 0; }
 .count { display: inline-flex; align-items: center; justify-content: center; margin-left: 6px; min-width: 23px; height: 22px; background: #f0efed; border-radius: 6px; font-size: 11px; color: #666863; vertical-align: 2px; }
 .panel-heading p { color: #727571; font-size: 12px; line-height: 1.5; margin: 7px 0 0; }
-.queue-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: -10px 0 16px; }
+.queue-toolbar { display: flex; align-items: center; gap: 8px; margin-left: auto; }
 .queue-toolbar label { color: #686b6a; font-size: 11px; font-weight: 600; }
 .queue-toolbar select { width: auto; min-height: 34px; padding: 6px 9px; font-size: 11px; }
-.sort-note { color: #777971; font-size: 10px; }
 .button { border: 1px solid transparent; border-radius: 8px; padding: 12px 16px; display: inline-flex; justify-content: center; align-items: center; gap: 9px; font-size: 13px; font-weight: 600; text-decoration: none; min-height: 44px; transition: background .15s, transform .15s; }
 .button:not(:disabled):hover { filter: brightness(.96); }
 .button:not(:disabled):active { transform: translateY(1px); }
@@ -122,7 +121,8 @@ progress::-webkit-progress-value { background: #9379bc; border-radius: 2px; }
 .queue-bar { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-top: 16px; }
 .queue-footer { display: flex; align-items: center; gap: 10px; font-size: 10px; color: #72766e; }
 .queue-footer[hidden] { display: none; }
-.queue-bar #add-files { margin-left: auto; }
+.queue-bar { flex-wrap: wrap; }
+.queue-toolbar label { white-space: nowrap; }
 .text-button { border: 0; background: transparent; font-size: 11px; color: #74618b; padding: 5px; }
 .notice { margin-top: 18px; padding: 12px; border-radius: 7px; font-size: 11px; line-height: 1.7; color: #495c42; background: #f0f5ed; overflow-wrap: anywhere; }
 .notice.error { background: #fff0ec; color: #9c3d2e; }
@@ -142,3 +142,8 @@ progress::-webkit-progress-value { background: #9379bc; border-radius: 2px; }
 .preview-dialog:focus { outline: none; }
 .preview-dialog > video:focus:not(:focus-visible) { outline: none; }
 .queue-footer span, .queue-footer button, .queue-bar #add-files { white-space: nowrap; }
+@media (max-width: 650px) {
+  .queue-toolbar { width: 100%; margin-left: 0; }
+  .queue-toolbar select { flex: 1; }
+  .queue-bar #add-files { width: 100%; justify-content: center; }
+}
