@@ -30,6 +30,10 @@ h1 { font-size: clamp(36px, 4vw, 52px); line-height: 1.1; letter-spacing: -2px; 
 h2 { font-size: 17px; font-weight: 650; letter-spacing: -.4px; margin: 0; }
 .count { display: inline-flex; align-items: center; justify-content: center; margin-left: 6px; min-width: 23px; height: 22px; background: #f0efed; border-radius: 6px; font-size: 11px; color: #666863; vertical-align: 2px; }
 .panel-heading p { color: #727571; font-size: 12px; line-height: 1.5; margin: 7px 0 0; }
+.queue-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: -10px 0 16px; }
+.queue-toolbar label { color: #686b6a; font-size: 11px; font-weight: 600; }
+.queue-toolbar select { width: auto; min-height: 34px; padding: 6px 9px; font-size: 11px; }
+.sort-note { color: #777971; font-size: 10px; }
 .button { border: 1px solid transparent; border-radius: 8px; padding: 12px 16px; display: inline-flex; justify-content: center; align-items: center; gap: 9px; font-size: 13px; font-weight: 600; text-decoration: none; min-height: 44px; transition: background .15s, transform .15s; }
 .button:not(:disabled):hover { filter: brightness(.96); }
 .button:not(:disabled):active { transform: translateY(1px); }
@@ -83,7 +87,7 @@ footer > span:last-child { font-size: 8px; letter-spacing: 1px; }
 .video-card-preview video { display: block; width: 100%; height: 100%; object-fit: contain; }
 .preview-create { width: 100%; height: 100%; border: 0; color: #eeebf2; background: linear-gradient(145deg, #393443, #24282b); font-size: 12px; font-weight: 600; }
 .preview-create:not(:disabled):hover { background: linear-gradient(145deg, #514766, #34313c); }
-.preview-expand { position: absolute; top: 8px; right: 8px; width: 32px; height: 32px; display: grid; place-items: center; padding: 6px; border: 0; border-radius: 6px; color: white; background: #17191dcc; cursor: pointer; }
+.preview-expand { position: absolute; top: 8px; left: 8px; width: 32px; height: 32px; display: grid; place-items: center; padding: 6px; border: 0; border-radius: 6px; color: white; background: #17191dcc; cursor: pointer; }
 .preview-expand .icon { width: 17px; height: 17px; }
 .video-card-info { min-width: 0; padding: 11px 1px 3px; }
 .video-card-title { display: block; padding-right: 56px; overflow: hidden; font-size: 12px; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }

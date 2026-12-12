@@ -3,6 +3,7 @@ import { normalizeCameraAvi } from './avi.js';
 import { readDroppedFiles } from './drop.js';
 import { locale, t } from './i18n.js';
 import { totalProgress } from './progress.js';
+import { sortVideos } from './sorting.js';
 import './style.css';
 
 const basePath = import.meta.env.BASE_URL;
@@ -26,6 +27,15 @@ document.querySelector('#app').innerHTML = `
     <div class="workspace">
       <section class="queue-panel" aria-labelledby="queue-title">
         <div class="panel-heading"><div><h2 id="queue-title">${t('queueTitle')} <span id="file-count" class="count">0</span></h2><p>${t('selectDescription')}</p></div><button id="add-files" class="button subtle small">${icon('plus')} ${t('addFiles')}</button></div>
+        <div class="queue-toolbar">
+          <label for="sort-order">${t('sortBy')}</label>
+          <select id="sort-order">
+            <option value="name">${t('sortName')}</option>
+            <option value="date-newest">${t('sortNewest')}</option>
+            <option value="date-oldest">${t('sortOldest')}</option>
+          </select>
+          <span class="sort-note">${t('sortDateNote')}</span>
+        </div>
         <input id="folder-input" type="file" webkitdirectory multiple hidden />
         <input id="file-input" type="file" accept=".avi" multiple hidden />
         <div id="drop-zone" class="drop-zone">
@@ -77,12 +87,21 @@ let nextId = 0;
 let engine = null;
 let active = null;
 let previewActive = null;
+let previewQueue = [];
 let dialogItemId = null;
 let busy = false;
 let previewBusy = false;
 let folderBusy = false;
 let cancelled = false;
 let archiveBusy = false;
+const previewObserver = typeof IntersectionObserver === 'undefined' ? null : new IntersectionObserver((entries) => {
+  for (const entry of entries) {
+    if (!entry.isIntersecting) continue;
+    previewObserver.unobserve(entry.target);
+    const item = items.find((candidate) => candidate.id === Number(entry.target.dataset.previewId));
+    if (item) requestPreview(item, true);
+  }
+}, { rootMargin: '160px 0px' });
 
 function notify(message, error = false) {
   $('#notice').hidden = !message;
@@ -91,11 +110,13 @@ function notify(message, error = false) {
 }
 
 function render() {
+  previewObserver?.disconnect();
   $('#file-count').textContent = items.length;
   $('#drop-zone').classList.toggle('compact', items.length > 0);
   $('#overall-progress').hidden = !busy;
   const progress = totalProgress(items);
-  const activePosition = active ? items.indexOf(active) + 1 : 0;
+  const displayItems = sortVideos(items, $('#sort-order').value, locale);
+  const activePosition = active ? displayItems.indexOf(active) + 1 : 0;
   $('#overall-progress-label').textContent = activePosition
     ? t('videoPosition', { current: activePosition, total: items.length })
     : t('overallProgress');
@@ -110,10 +131,10 @@ function render() {
   $('#cancel').hidden = !busy;
   $('#download-all').hidden = !items.some((item) => item.status === 'done');
   $('#download-all').disabled = busy || previewBusy || folderBusy || archiveBusy;
-  for (const selector of ['#clear', '#add-files', '#choose-folder', '#quality', '#resolution', '#speed', '#audio']) {
+  for (const selector of ['#clear', '#add-files', '#choose-folder', '#sort-order', '#quality', '#resolution', '#speed', '#audio']) {
     $(selector).disabled = busy || previewBusy || folderBusy || archiveBusy;
   }
-  $('#queue').replaceChildren(...items.map((item) => {
+  $('#queue').replaceChildren(...displayItems.map((item) => {
     const row = document.createElement('article');
     row.className = 'video-card';
     const title = document.createElement('strong');
@@ -144,12 +165,15 @@ function render() {
       expand.onclick = () => openPreview(item);
       preview.append(video, expand);
     } else {
+      preview.dataset.previewId = item.id;
       const previewButton = document.createElement('button');
       previewButton.className = 'preview-create';
       previewButton.type = 'button';
       previewButton.disabled = busy || previewBusy || folderBusy || archiveBusy;
-      previewButton.textContent = item.previewStatus === 'loading' ? t('previewLoading') : t('previewCreate');
-      previewButton.onclick = () => createPreview(item);
+      previewButton.textContent = item.previewStatus === 'loading'
+        ? t('previewLoading')
+        : item.previewStatus === 'queued' ? t('previewQueued') : t('previewCreate');
+      previewButton.onclick = () => requestPreview(item);
       preview.append(previewButton);
     }
     const content = document.createElement('div');
@@ -191,6 +215,7 @@ function render() {
       render();
     };
     row.append(remove);
+    if (!item.previewUrl && item.previewStatus !== 'error') previewObserver?.observe(preview);
     return row;
   }));
 }
@@ -218,6 +243,7 @@ function addFiles(files) {
 
 $('#choose-folder').onclick = () => $('#folder-input').click();
 $('#add-files').onclick = () => $('#file-input').click();
+$('#sort-order').onchange = render;
 for (const selector of ['#folder-input', '#file-input']) {
   $(selector).onchange = (event) => {
     addFiles(event.target.files);
@@ -313,49 +339,63 @@ $('#preview-dialog').addEventListener('close', () => {
   dialogItemId = null;
 });
 
-async function createPreview(item) {
-  if (busy || previewBusy || folderBusy || archiveBusy || item.previewUrl) return;
-  previewBusy = true;
-  previewActive = item;
-  item.previewStatus = 'loading';
-  item.previewError = '';
-  item.logs = [];
-  notify(t('previewLoading'));
+function requestPreview(item, automatic = false) {
+  if (busy || folderBusy || archiveBusy || item.previewUrl || item.previewStatus === 'queued' || item.previewStatus === 'loading') return;
+  item.previewStatus = 'queued';
+  item.previewAutomatic = automatic;
+  previewQueue.push(item);
   render();
-  let ffmpeg;
-  let input;
-  let output;
-  try {
-    ffmpeg = await getEngine();
-    input = `preview-input-${item.id}.avi`;
-    output = `preview-output-${item.id}.mp4`;
-    const prepared = normalizeCameraAvi(new Uint8Array(await item.file.arrayBuffer()));
-    await ffmpeg.writeFile(input, prepared.data);
-    const code = await ffmpeg.exec(previewArgs(input, output));
-    if (code !== 0) throw new Error(item.logs.slice(-4).join(' ').slice(0, 400) || t('unsupportedVideo'));
-    const data = await ffmpeg.readFile(output);
-    if (!data.byteLength) throw new Error(t('emptyVideo'));
-    item.previewUrl = URL.createObjectURL(new Blob([data], { type: 'video/mp4' }));
-    item.previewStatus = 'ready';
-    notify('');
-  } catch (error) {
-    item.previewStatus = 'error';
-    item.previewError = error.message || String(error);
-    notify(t('previewFailed', { error: item.previewError }), true);
-    if (engine && !engine.loaded) {
-      engine.terminate();
-      engine = null;
-    }
-  } finally {
-    if (ffmpeg) {
-      for (const path of [input, output].filter(Boolean)) {
-        try { await ffmpeg.deleteFile(path); }
-        catch (error) { console.warn(`Could not release preview file ${path}`, error); }
-      }
-    }
-    previewActive = null;
-    previewBusy = false;
+  processPreviewQueue();
+}
+
+async function processPreviewQueue() {
+  if (previewBusy || busy || folderBusy || archiveBusy) return;
+  while (previewQueue.length && !busy && !folderBusy && !archiveBusy) {
+    const item = previewQueue.shift();
+    if (!items.includes(item) || item.previewUrl || item.previewStatus !== 'queued') continue;
+    const automatic = item.previewAutomatic;
+    previewBusy = true;
+    previewActive = item;
+    item.previewStatus = 'loading';
+    item.previewError = '';
+    item.logs = [];
+    if (!automatic) notify(t('previewLoading'));
     render();
+    let ffmpeg;
+    let input;
+    let output;
+    try {
+      ffmpeg = await getEngine();
+      input = `preview-input-${item.id}.avi`;
+      output = `preview-output-${item.id}.mp4`;
+      const prepared = normalizeCameraAvi(new Uint8Array(await item.file.arrayBuffer()));
+      await ffmpeg.writeFile(input, prepared.data);
+      const code = await ffmpeg.exec(previewArgs(input, output));
+      if (code !== 0) throw new Error(item.logs.slice(-4).join(' ').slice(0, 400) || t('unsupportedVideo'));
+      const data = await ffmpeg.readFile(output);
+      if (!data.byteLength) throw new Error(t('emptyVideo'));
+      item.previewUrl = URL.createObjectURL(new Blob([data], { type: 'video/mp4' }));
+      item.previewStatus = 'ready';
+      if (!automatic) notify('');
+    } catch (error) {
+      item.previewStatus = 'error';
+      item.previewError = error.message || String(error);
+      if (!automatic) notify(t('previewFailed', { error: item.previewError }), true);
+      if (engine && !engine.loaded) {
+        engine.terminate();
+        engine = null;
+      }
+    } finally {
+      if (ffmpeg) {
+        for (const path of [input, output].filter(Boolean)) {
+          try { await ffmpeg.deleteFile(path); }
+          catch (error) { console.warn(`Could not release preview file ${path}`, error); }
+        }
+      }
+      previewActive = null;
+      previewBusy = false;
+      render();
+    }
   }
 }
 
@@ -369,7 +409,8 @@ $('#convert').onclick = async () => {
   try {
     const ffmpeg = await getEngine();
     notify('');
-    for (const item of items.filter((candidate) => candidate.status === 'ready' || candidate.status === 'error')) {
+    const pendingItems = items.filter((candidate) => candidate.status === 'ready' || candidate.status === 'error');
+    for (const item of sortVideos(pendingItems, $('#sort-order').value, locale)) {
       if (cancelled) break;
       active = item;
       item.status = 'working';

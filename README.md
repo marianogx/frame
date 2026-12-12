@@ -3,9 +3,10 @@
 A private, local AVI-to-MP4 browser converter. Select a folder (including
 subfolders) or individual AVI files, choose quality, resolution, speed, and audio
 settings, then download MP4 files individually or as a ZIP. Folders can also be
-dropped onto the page; a batch progress bar tracks the conversion queue. Generate
-an eight-second local preview for any queued video, play it in the grid, or open
-it in a larger player.
+dropped onto the page; a batch progress bar tracks the conversion queue. Eight-
+second local previews generate automatically as their cards scroll into view;
+play them in the grid or open them in a larger player. Videos are sorted by name
+by default; the queue can also be sorted by file modification date.
 
 The interface is available in English at `/`, Spanish at `/es/`, and Portuguese
 at `/pt/`. Each language has its own indexable page and sitemap entry.
