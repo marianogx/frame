@@ -22,6 +22,7 @@ const icons = {
   expand: '<path d="M8 3H5a2 2 0 0 0-2 2v3m13-5h3a2 2 0 0 1 2 2v3M3 16v3a2 2 0 0 0 2 2h3m8 0h3a2 2 0 0 0 2-2v-3"/>',
   left: '<path d="m15 18-6-6 6-6"/>',
   right: '<path d="m9 18 6-6-6-6"/>',
+  copyPrevious: '<path d="M14 4H8a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-8"/><path d="M20 4h-6m0 0 3-3m-3 3 3 3"/><path d="M10 12h6M10 16h4"/>',
   copy: '<rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V6a2 2 0 0 1 2-2h9"/>',
 };
 const icon = (name, cls = '') => `<svg class="icon ${cls}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${icons[name]}</svg>`;
@@ -94,6 +95,7 @@ document.querySelector('#app').innerHTML = `
           <div class="preview-annotation-row">
             <input id="preview-annotation" type="text" autocomplete="off" placeholder="${t('annotationPlaceholder')}" />
             <div class="preview-dialog-actions">
+              <button id="preview-copy-previous" class="icon-button" aria-label="${t('copyPreviousAnnotation')}" title="${t('copyPreviousAnnotation')}">${icon('copyPrevious')}</button>
               <button id="preview-copy-annotation" class="icon-button" aria-label="${t('copyAnnotation')}" title="${t('copyAnnotation')}">${icon('copy')}</button>
               <button id="preview-remove" class="icon-button" aria-label="${t('previewRemove')}" title="${t('previewRemove')}">${icon('trash')}</button>
               <button id="preview-previous" class="icon-button" aria-label="${t('previewPrevious')}" title="${t('previewPrevious')}">${icon('left')}</button>
@@ -377,6 +379,21 @@ function annotationTargets(source) {
   return items.filter((item) => item !== source && !item.annotation.trim());
 }
 
+// The video right before this one in the queue order, if it has an annotation to reuse.
+function previousAnnotationSource(item) {
+  const ordered = lightboxItems();
+  const previous = ordered[ordered.indexOf(item) - 1];
+  return previous?.annotation.trim() ? previous : null;
+}
+
+function copyPreviousAnnotation() {
+  const item = items.find((candidate) => candidate.id === dialogItemId);
+  const previous = item && previousAnnotationSource(item);
+  if (!previous) return;
+  setAnnotation(item, previous.annotation.trim());
+  updatePreviewNavigation();
+}
+
 function askToCopyAnnotation() {
   const source = items.find((candidate) => candidate.id === dialogItemId);
   const targets = source ? annotationTargets(source) : [];
@@ -571,6 +588,8 @@ function updatePreviewNavigation() {
   $('#preview-next').disabled = !enabled;
   const current = items.find((candidate) => candidate.id === dialogItemId);
   $('#preview-remove').disabled = !current || !canRemoveItem(current);
+  const previous = current && previousAnnotationSource(current);
+  $('#preview-copy-previous').disabled = !previous || previous.annotation.trim() === current.annotation.trim();
   $('#preview-copy-annotation').disabled = !current || !annotationTargets(current).length;
 }
 
@@ -595,6 +614,7 @@ $('#preview-annotation').addEventListener('input', (event) => {
   if (item) setAnnotation(item, event.target.value);
   updatePreviewNavigation();
 });
+$('#preview-copy-previous').onclick = () => copyPreviousAnnotation();
 $('#preview-copy-annotation').onclick = () => askToCopyAnnotation();
 $('#copy-dialog-cancel').onclick = () => $('#copy-dialog').close();
 $('#copy-dialog-confirm').onclick = () => copyAnnotation();
