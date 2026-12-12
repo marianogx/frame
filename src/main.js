@@ -22,6 +22,7 @@ const icons = {
   expand: '<path d="M8 3H5a2 2 0 0 0-2 2v3m13-5h3a2 2 0 0 1 2 2v3M3 16v3a2 2 0 0 0 2 2h3m8 0h3a2 2 0 0 0 2-2v-3"/>',
   left: '<path d="m15 18-6-6 6-6"/>',
   right: '<path d="m9 18 6-6-6-6"/>',
+  copy: '<rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V6a2 2 0 0 1 2-2h9"/>',
 };
 const icon = (name, cls = '') => `<svg class="icon ${cls}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${icons[name]}</svg>`;
 document.querySelector('#app').innerHTML = `
@@ -93,13 +94,22 @@ document.querySelector('#app').innerHTML = `
           <div class="preview-annotation-row">
             <input id="preview-annotation" type="text" autocomplete="off" placeholder="${t('annotationPlaceholder')}" />
             <div class="preview-dialog-actions">
+              <button id="preview-copy-annotation" class="icon-button" aria-label="${t('copyAnnotation')}" title="${t('copyAnnotation')}">${icon('copy')}</button>
+              <button id="preview-remove" class="icon-button" aria-label="${t('previewRemove')}" title="${t('previewRemove')}">${icon('trash')}</button>
               <button id="preview-previous" class="icon-button" aria-label="${t('previewPrevious')}" title="${t('previewPrevious')}">${icon('left')}</button>
               <button id="preview-next" class="icon-button" aria-label="${t('previewNext')}" title="${t('previewNext')}">${icon('right')}</button>
-              <button id="preview-remove" class="icon-button" aria-label="${t('previewRemove')}" title="${t('previewRemove')}">${icon('trash')}</button>
             </div>
           </div>
           <p id="preview-output-name" class="field-hint"></p>
         </div>
+      </div>
+    </dialog>
+    <dialog id="copy-dialog" class="confirm-dialog" aria-labelledby="copy-dialog-title">
+      <h2 id="copy-dialog-title">${t('copyAnnotationTitle')}</h2>
+      <p id="copy-dialog-message"></p>
+      <div class="confirm-dialog-actions">
+        <button id="copy-dialog-cancel" class="button subtle small">${t('cancel')}</button>
+        <button id="copy-dialog-confirm" class="button dark small">${t('copyAnnotationConfirm')}</button>
       </div>
     </dialog>
   </main>`;
@@ -236,6 +246,16 @@ function render() {
       annotation.autocomplete = 'off';
       annotation.dataset.annotationId = item.id;
       annotation.oninput = () => setAnnotation(item, annotation.value);
+      annotation.onkeydown = (event) => {
+        if (event.key !== 'Tab' || event.altKey || event.ctrlKey || event.metaKey) return;
+        // Tab jumps straight to the next video's annotation, skipping the card buttons.
+        const inputs = [...$('#queue').querySelectorAll('input[data-annotation-id]')];
+        const next = inputs[inputs.indexOf(annotation) + (event.shiftKey ? -1 : 1)];
+        if (!next) return;
+        event.preventDefault();
+        next.focus();
+        next.select();
+      };
     }
     annotation.placeholder = t('annotationPlaceholder');
     annotation.setAttribute('aria-label', t('annotationFor', { name: item.file.name }));
@@ -349,6 +369,31 @@ function setAnnotation(item, value) {
     if (dialogInput.value !== value) dialogInput.value = value;
     updateOutputNameHint(item);
   }
+}
+
+// Videos that would receive this video's annotation: only the ones still without one.
+function annotationTargets(source) {
+  if (!source.annotation.trim()) return [];
+  return items.filter((item) => item !== source && !item.annotation.trim());
+}
+
+function askToCopyAnnotation() {
+  const source = items.find((candidate) => candidate.id === dialogItemId);
+  const targets = source ? annotationTargets(source) : [];
+  if (!targets.length) return;
+  $('#copy-dialog-message').textContent = t(targets.length === 1 ? 'copyAnnotationMessageSingle' : 'copyAnnotationMessage', {
+    annotation: source.annotation.trim(),
+    count: targets.length,
+  });
+  $('#copy-dialog').showModal();
+  $('#copy-dialog-confirm').focus();
+}
+
+function copyAnnotation() {
+  const source = items.find((candidate) => candidate.id === dialogItemId);
+  if (source) for (const item of annotationTargets(source)) setAnnotation(item, source.annotation.trim());
+  $('#copy-dialog').close();
+  updatePreviewNavigation();
 }
 
 function updateOutputNameHint(item) {
@@ -526,6 +571,7 @@ function updatePreviewNavigation() {
   $('#preview-next').disabled = !enabled;
   const current = items.find((candidate) => candidate.id === dialogItemId);
   $('#preview-remove').disabled = !current || !canRemoveItem(current);
+  $('#preview-copy-annotation').disabled = !current || !annotationTargets(current).length;
 }
 
 function navigatePreview(direction) {
@@ -547,7 +593,12 @@ $('#preview-remove').onclick = () => removePreviewItem();
 $('#preview-annotation').addEventListener('input', (event) => {
   const item = items.find((candidate) => candidate.id === dialogItemId);
   if (item) setAnnotation(item, event.target.value);
+  updatePreviewNavigation();
 });
+$('#preview-copy-annotation').onclick = () => askToCopyAnnotation();
+$('#copy-dialog-cancel').onclick = () => $('#copy-dialog').close();
+$('#copy-dialog-confirm').onclick = () => copyAnnotation();
+$('#copy-dialog').addEventListener('close', () => $('#preview-dialog').focus());
 $('#preview-annotation').addEventListener('keydown', (event) => {
   // Enter or Escape finish typing and hand the keyboard back to the lightbox shortcuts.
   if (event.key === 'Enter') {
@@ -566,7 +617,7 @@ for (const button of document.querySelectorAll('#preview-dialog button')) {
 // Listen on the whole page, before the video player, so the shortcuts keep
 // working wherever the focus is (the video, a button or nowhere at all).
 document.addEventListener('keydown', (event) => {
-  if (!$('#preview-dialog').open || event.target.matches('input, textarea, select')) return;
+  if (!$('#preview-dialog').open || $('#copy-dialog').open || event.target.matches('input, textarea, select')) return;
   if (event.key === 'ArrowLeft') {
     event.preventDefault();
     navigatePreview(-1);
