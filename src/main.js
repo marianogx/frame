@@ -26,6 +26,16 @@ const icons = {
   copy: '<rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V6a2 2 0 0 1 2-2h9"/>',
 };
 const icon = (name, cls = '') => `<svg class="icon ${cls}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${icons[name]}</svg>`;
+const deleteKey = /Mac|iPhone|iPad/.test(navigator.platform) ? '⌫' : t('keyDelete');
+const keyName = { Esc: 'Escape', '←': 'ArrowLeft', '→': 'ArrowRight', '⌫': 'Backspace' };
+
+// An icon button with a tooltip that names the action and shows its keyboard shortcut.
+function shortcutButton(id, iconName, label, keys, placement = 'above') {
+  const caps = keys.map((key) => `<kbd>${key}</kbd>`).join('');
+  const shortcuts = keys.map((key) => keyName[key] || (key === t('keyDelete') ? 'Delete' : key)).join(' ');
+  return `<button id="${id}" class="icon-button has-tooltip" aria-label="${label}" aria-keyshortcuts="${shortcuts}">${icon(iconName)}<span class="tooltip tooltip-${placement}" aria-hidden="true">${label}${caps}</span></button>`;
+}
+
 document.querySelector('#app').innerHTML = `
   <header class="topbar"><a class="brand" href="${basePath}" aria-label="Frame home">${icon('mark')}frame<span class="brand-dot">.</span></a><div class="topbar-tools"><nav class="language-switch" aria-label="${t('language')}"><a href="${basePath}" lang="en" ${locale === 'en' ? 'aria-current="page"' : ''}>EN</a><a href="${basePath}es/" lang="es" ${locale === 'es' ? 'aria-current="page"' : ''}>ES</a><a href="${basePath}pt/" lang="pt" ${locale === 'pt' ? 'aria-current="page"' : ''}>PT</a></nav><span class="local-badge"><span></span> ${t('runningDevice')}</span></div></header>
   <main>
@@ -85,7 +95,7 @@ document.querySelector('#app').innerHTML = `
     <details class="help"><summary>${t('helpTitle')}</summary><p>${t('help')}</p></details>
     <dialog id="preview-dialog" class="preview-dialog" tabindex="-1" aria-labelledby="preview-dialog-title">
       <div class="preview-dialog-heading"><h2 id="preview-dialog-title"></h2>
-        <button id="preview-dialog-close" class="icon-button" aria-label="${t('previewDialogClose')}">${icon('close')}</button>
+        ${shortcutButton('preview-dialog-close', 'close', t('previewDialogClose'), ['Esc'], 'below')}
       </div>
       <video id="preview-dialog-video" controls playsinline></video>
       <p id="preview-dialog-status" class="preview-dialog-status" role="status" hidden></p>
@@ -95,11 +105,11 @@ document.querySelector('#app').innerHTML = `
           <div class="preview-annotation-row">
             <input id="preview-annotation" type="text" autocomplete="off" placeholder="${t('annotationPlaceholder')}" />
             <div class="preview-dialog-actions">
-              <button id="preview-copy-previous" class="icon-button" aria-label="${t('copyPreviousAnnotation')}" title="${t('copyPreviousAnnotation')}">${icon('copyPrevious')}</button>
-              <button id="preview-copy-annotation" class="icon-button" aria-label="${t('copyAnnotation')}" title="${t('copyAnnotation')}">${icon('copy')}</button>
-              <button id="preview-remove" class="icon-button" aria-label="${t('previewRemove')}" title="${t('previewRemove')}">${icon('trash')}</button>
-              <button id="preview-previous" class="icon-button" aria-label="${t('previewPrevious')}" title="${t('previewPrevious')}">${icon('left')}</button>
-              <button id="preview-next" class="icon-button" aria-label="${t('previewNext')}" title="${t('previewNext')}">${icon('right')}</button>
+              ${shortcutButton('preview-copy-previous', 'copyPrevious', t('copyPreviousAnnotation'), ['V'])}
+              ${shortcutButton('preview-copy-annotation', 'copy', t('copyAnnotation'), ['M'])}
+              ${shortcutButton('preview-remove', 'trash', t('previewRemove'), [deleteKey])}
+              ${shortcutButton('preview-previous', 'left', t('previewPrevious'), ['←'])}
+              ${shortcutButton('preview-next', 'right', t('previewNext'), ['→'])}
             </div>
           </div>
           <p id="preview-output-name" class="field-hint"></p>
