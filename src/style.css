@@ -99,6 +99,8 @@ footer > span:last-child { font-size: 8px; letter-spacing: 1px; }
 .preview-dialog::backdrop { background: #17191dcc; }
 .preview-dialog-heading { display: flex; justify-content: space-between; align-items: center; gap: 16px; margin-bottom: 12px; }
 .preview-dialog-heading h2 { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.preview-dialog-actions { display: flex; align-items: center; gap: 4px; flex-shrink: 0; }
+.preview-dialog-actions button:disabled { opacity: .35; }
 .preview-dialog > video { display: block; width: 100%; max-height: min(75vh, 720px); background: #17191d; }
 .preview-dialog .icon-button { flex-shrink: 0; }
 .video-card progress { margin-top: 9px; }

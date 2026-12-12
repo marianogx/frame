@@ -2,6 +2,7 @@ import { MAX_FILE_BYTES, conversionArgs, formatBytes, outputName, previewArgs } 
 import { normalizeCameraAvi } from './avi.js';
 import { readDroppedFiles } from './drop.js';
 import { locale, t } from './i18n.js';
+import { adjacentPreview } from './lightbox.js';
 import { totalProgress } from './progress.js';
 import { sortVideos } from './sorting.js';
 import './style.css';
@@ -18,6 +19,8 @@ const icons = {
   close: '<path d="m6 6 12 12M6 18 18 6"/>',
   check: '<path d="m5 12 4 4L19 6"/>',
   expand: '<path d="M8 3H5a2 2 0 0 0-2 2v3m13-5h3a2 2 0 0 1 2 2v3M3 16v3a2 2 0 0 0 2 2h3m8 0h3a2 2 0 0 0 2-2v-3"/>',
+  left: '<path d="m15 18-6-6 6-6"/>',
+  right: '<path d="m9 18 6-6-6-6"/>',
 };
 const icon = (name, cls = '') => `<svg class="icon ${cls}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${icons[name]}</svg>`;
 document.querySelector('#app').innerHTML = `
@@ -76,7 +79,11 @@ document.querySelector('#app').innerHTML = `
     <footer><span>${t('footerSlogan')}</span><span>${t('footerPrivacy')}</span></footer>
     <details class="help"><summary>${t('helpTitle')}</summary><p>${t('help')}</p></details>
     <dialog id="preview-dialog" class="preview-dialog" aria-labelledby="preview-dialog-title">
-      <div class="preview-dialog-heading"><h2 id="preview-dialog-title"></h2><button id="preview-dialog-close" class="icon-button" aria-label="${t('previewDialogClose')}">${icon('close')}</button></div>
+      <div class="preview-dialog-heading"><h2 id="preview-dialog-title"></h2><div class="preview-dialog-actions">
+        <button id="preview-previous" class="icon-button" aria-label="${t('previewPrevious')}">${icon('left')}</button>
+        <button id="preview-next" class="icon-button" aria-label="${t('previewNext')}">${icon('right')}</button>
+        <button id="preview-dialog-close" class="icon-button" aria-label="${t('previewDialogClose')}">${icon('close')}</button>
+      </div></div>
       <video id="preview-dialog-video" controls playsinline></video>
     </dialog>
   </main>`;
@@ -102,6 +109,14 @@ const previewObserver = typeof IntersectionObserver === 'undefined' ? null : new
     if (item) requestPreview(item, true);
   }
 }, { rootMargin: '160px 0px' });
+const thumbnailObserver = typeof IntersectionObserver === 'undefined' ? null : new IntersectionObserver((entries) => {
+  for (const entry of entries) {
+    if (entry.isIntersecting && !$('#preview-dialog').open && !busy && !previewBusy) {
+      entry.target.play().catch((error) => console.warn('Could not autoplay video preview', error));
+    }
+    else entry.target.pause();
+  }
+}, { threshold: 0.25 });
 
 function notify(message, error = false) {
   $('#notice').hidden = !message;
@@ -111,6 +126,11 @@ function notify(message, error = false) {
 
 function render() {
   previewObserver?.disconnect();
+  thumbnailObserver?.disconnect();
+  const playbackPositions = new Map(Array.from($('#queue').querySelectorAll('video[data-item-id]'), (video) => [
+    Number(video.dataset.itemId),
+    video.currentTime,
+  ]));
   $('#file-count').textContent = items.length;
   $('#drop-zone').classList.toggle('compact', items.length > 0);
   $('#overall-progress').hidden = !busy;
@@ -154,9 +174,19 @@ function render() {
       const video = document.createElement('video');
       video.src = item.previewUrl;
       video.controls = true;
-      video.preload = 'metadata';
+      video.preload = 'auto';
       video.playsInline = true;
+      video.autoplay = true;
+      video.muted = true;
+      video.loop = true;
+      video.dataset.itemId = item.id;
       video.setAttribute('aria-label', t('previewDialogTitle', { name: item.file.name }));
+      const previousTime = playbackPositions.get(item.id);
+      if (previousTime > 0) {
+        video.addEventListener('loadedmetadata', () => {
+          if (Number.isFinite(video.duration)) video.currentTime = Math.min(previousTime, Math.max(0, video.duration - 0.1));
+        }, { once: true });
+      }
       const expand = document.createElement('button');
       expand.className = 'preview-expand';
       expand.type = 'button';
@@ -204,7 +234,7 @@ function render() {
     }
     const remove = document.createElement('button');
     remove.className = 'icon-button video-card-remove';
-    remove.disabled = busy || previewBusy || folderBusy || archiveBusy;
+    remove.disabled = busy || folderBusy || archiveBusy || (previewBusy && previewActive === item);
     remove.setAttribute('aria-label', t('removeFile', { name: item.file.name }));
     remove.innerHTML = icon('close');
     remove.onclick = () => {
@@ -218,6 +248,8 @@ function render() {
     if (!item.previewUrl && item.previewStatus !== 'error') previewObserver?.observe(preview);
     return row;
   }));
+  updatePreviewNavigation();
+  observeThumbnails();
 }
 
 function addFiles(files) {
@@ -321,15 +353,51 @@ function openPreview(item) {
   const dialog = $('#preview-dialog');
   const video = $('#preview-dialog-video');
   for (const player of $('#queue').querySelectorAll('video')) player.pause();
+  thumbnailObserver?.disconnect();
   dialogItemId = item.id;
   $('#preview-dialog-title').textContent = t('previewDialogTitle', { name: item.file.name });
+  video.pause();
   video.src = item.previewUrl;
-  dialog.showModal();
+  if (!dialog.open) dialog.showModal();
+  updatePreviewNavigation();
+}
+
+function loadedPreviews() {
+  return sortVideos(items.filter((item) => item.previewUrl), $('#sort-order').value, locale);
+}
+
+function updatePreviewNavigation() {
+  const enabled = loadedPreviews().length > 1;
+  $('#preview-previous').disabled = !enabled;
+  $('#preview-next').disabled = !enabled;
+}
+
+function navigatePreview(direction) {
+  const next = adjacentPreview(loadedPreviews(), dialogItemId, direction);
+  if (next) openPreview(next);
+}
+
+function observeThumbnails() {
+  if ($('#preview-dialog').open) return;
+  for (const video of $('#queue').querySelectorAll('.video-card-preview video')) {
+    thumbnailObserver?.observe(video);
+  }
 }
 
 $('#preview-dialog-close').onclick = () => $('#preview-dialog').close();
+$('#preview-previous').onclick = () => navigatePreview(-1);
+$('#preview-next').onclick = () => navigatePreview(1);
 $('#preview-dialog').addEventListener('click', (event) => {
   if (event.target === $('#preview-dialog')) $('#preview-dialog').close();
+});
+$('#preview-dialog').addEventListener('keydown', (event) => {
+  if (event.key === 'ArrowLeft') {
+    event.preventDefault();
+    navigatePreview(-1);
+  } else if (event.key === 'ArrowRight') {
+    event.preventDefault();
+    navigatePreview(1);
+  }
 });
 $('#preview-dialog').addEventListener('close', () => {
   const video = $('#preview-dialog-video');
@@ -337,6 +405,7 @@ $('#preview-dialog').addEventListener('close', () => {
   video.removeAttribute('src');
   video.load();
   dialogItemId = null;
+  observeThumbnails();
 });
 
 function requestPreview(item, automatic = false) {

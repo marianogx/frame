@@ -65,6 +65,8 @@ test('creates short, browser-playable H.264 previews without changing conversion
   expect(args).toContain('-t');
   expect(args[args.indexOf('-t') + 1]).toBe('8');
   expect(args).toContain('libx264');
+  expect(args[args.indexOf('-crf') + 1]).toBe('38');
+  expect(args).toContain("scale=w='min(480,iw)':h='min(270,ih)':force_original_aspect_ratio=decrease:force_divisible_by=2");
   expect(args).toContain('ultrafast');
   expect(args.slice(-1)).toEqual(['preview.mp4']);
 });
