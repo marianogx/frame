@@ -115,6 +115,7 @@ let dialogItemId = null;
 let dialogAutoplay = false;
 let busy = false;
 let previewBusy = false;
+let previewIdle = Promise.resolve();
 let folderBusy = false;
 let cancelled = false;
 let archiveBusy = false;
@@ -167,13 +168,13 @@ function render() {
   $('#queue-footer').hidden = items.length === 0;
   const totalSize = formatBytes(items.reduce((sum, item) => sum + item.file.size, 0));
   $('#queue-summary').textContent = t(items.length === 1 ? 'queueSummarySingle' : 'queueSummary', { count: items.length, size: totalSize });
-  $('#convert').disabled = busy || previewBusy || folderBusy || archiveBusy || !items.some((item) => item.status === 'ready' || item.status === 'error');
+  $('#convert').disabled = busy || folderBusy || archiveBusy || !items.some((item) => item.status === 'ready' || item.status === 'error');
   $('#convert').innerHTML = `${busy ? t('converting') : t('convert')} ${busy ? '' : icon('arrow')}`;
   $('#cancel').hidden = !busy;
   $('#download-all').hidden = !items.some((item) => item.status === 'done');
-  $('#download-all').disabled = busy || previewBusy || folderBusy || archiveBusy;
+  $('#download-all').disabled = busy || folderBusy || archiveBusy;
   for (const selector of ['#clear', '#add-files', '#choose-folder', '#sort-order', '#quality', '#resolution', '#speed', '#audio']) {
-    $(selector).disabled = busy || previewBusy || folderBusy || archiveBusy;
+    $(selector).disabled = busy || folderBusy || archiveBusy;
   }
   $('#queue').replaceChildren(...displayItems.map((item) => {
     const row = document.createElement('article');
@@ -217,7 +218,7 @@ function render() {
       const previewButton = document.createElement('button');
       previewButton.className = 'preview-create';
       previewButton.type = 'button';
-      previewButton.disabled = busy || previewBusy || folderBusy || archiveBusy || item.previewStatus === 'unavailable';
+      previewButton.disabled = busy || folderBusy || archiveBusy || item.previewStatus === 'unavailable';
       previewButton.textContent = item.previewStatus === 'loading'
         ? t('previewLoading')
         : item.previewStatus === 'queued' ? t('previewQueued')
@@ -280,7 +281,7 @@ function render() {
 }
 
 function addFiles(files) {
-  if (busy || previewBusy || folderBusy || archiveBusy) return;
+  if (busy || folderBusy || archiveBusy) return;
   let skipped = 0;
   let oversized = 0;
   for (const dropped of files) {
@@ -368,14 +369,14 @@ for (const selector of ['#folder-input', '#file-input']) {
 for (const type of ['dragenter', 'dragover']) {
   $('#drop-zone').addEventListener(type, (event) => {
     event.preventDefault();
-    if (!busy && !previewBusy && !folderBusy && !archiveBusy) $('#drop-zone').classList.add('dragging');
+    if (!busy && !folderBusy && !archiveBusy) $('#drop-zone').classList.add('dragging');
   });
 }
 $('#drop-zone').addEventListener('dragleave', () => $('#drop-zone').classList.remove('dragging'));
 $('#drop-zone').addEventListener('drop', (event) => {
   event.preventDefault();
   $('#drop-zone').classList.remove('dragging');
-  if (busy || previewBusy || folderBusy || archiveBusy) return;
+  if (busy || folderBusy || archiveBusy) return;
   const entries = Array.from(event.dataTransfer.items || [])
     .map((item) => item.webkitGetAsEntry?.() || item.getAsEntry?.())
     .filter(Boolean);
@@ -392,6 +393,7 @@ $('#drop-zone').addEventListener('drop', (event) => {
     .finally(() => {
       folderBusy = false;
       render();
+      processPreviewQueue();
     });
 });
 $('#clear').onclick = () => {
@@ -399,6 +401,7 @@ $('#clear').onclick = () => {
   for (const item of items) if (item.previewUrl) URL.revokeObjectURL(item.previewUrl);
   if ($('#preview-dialog').open) $('#preview-dialog').close();
   items = [];
+  previewQueue = [];
   notify('');
   render();
 };
@@ -614,6 +617,8 @@ async function processPreviewQueue() {
     if (!items.includes(item) || item.previewUrl || item.previewStatus !== 'queued') continue;
     const automatic = item.previewAutomatic;
     previewBusy = true;
+    let finishPreview;
+    previewIdle = new Promise((resolve) => { finishPreview = resolve; });
     previewActive = item;
     item.previewStatus = 'loading';
     item.previewError = '';
@@ -654,19 +659,23 @@ async function processPreviewQueue() {
       }
       previewActive = null;
       previewBusy = false;
+      finishPreview();
       render();
     }
   }
 }
 
 $('#convert').onclick = async () => {
-  if (busy || previewBusy) return;
+  if (busy) return;
   busy = true;
   cancelled = false;
   notify(t('loadingEngine'));
   const settings = { crf: Number($('#quality').value), resolution: $('#resolution').value, speed: $('#speed').value, audio: $('#audio').value };
   render();
   try {
+    // Previews and conversions share one engine: let a preview in progress finish first.
+    // Setting busy above already stops the preview queue from starting another one.
+    await previewIdle;
     await getEngine();
     notify('');
     const pendingItems = items.filter((candidate) => candidate.status === 'ready' || candidate.status === 'error');
@@ -731,6 +740,7 @@ $('#convert').onclick = async () => {
     active = null;
     busy = false;
     render();
+    processPreviewQueue();
   }
 };
 
@@ -742,7 +752,7 @@ $('#cancel').onclick = () => {
 };
 
 $('#download-all').onclick = async () => {
-  if (busy || previewBusy || folderBusy || archiveBusy) return;
+  if (busy || folderBusy || archiveBusy) return;
   archiveBusy = true;
   render();
   notify(t('preparingZip'));
@@ -770,6 +780,7 @@ $('#download-all').onclick = async () => {
   } finally {
     archiveBusy = false;
     render();
+    processPreviewQueue();
   }
 };
 
