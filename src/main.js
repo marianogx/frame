@@ -17,6 +17,7 @@ const icons = {
   film: '<rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 3v18M16 3v18M4 8h4m-4 8h4m8-8h4m-4 8h4"/>',
   shield: '<path d="m12 3 8 3v6c0 5-8 9-8 9S4 17 4 12V6Z"/><path d="m8 12 3 3 5-6"/>',
   close: '<path d="m6 6 12 12M6 18 18 6"/>',
+  trash: '<path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/>',
   check: '<path d="m5 12 4 4L19 6"/>',
   expand: '<path d="M8 3H5a2 2 0 0 0-2 2v3m13-5h3a2 2 0 0 1 2 2v3M3 16v3a2 2 0 0 0 2 2h3m8 0h3a2 2 0 0 0 2-2v-3"/>',
   left: '<path d="m15 18-6-6 6-6"/>',
@@ -82,6 +83,7 @@ document.querySelector('#app').innerHTML = `
       <div class="preview-dialog-heading"><h2 id="preview-dialog-title"></h2><div class="preview-dialog-actions">
         <button id="preview-previous" class="icon-button" aria-label="${t('previewPrevious')}">${icon('left')}</button>
         <button id="preview-next" class="icon-button" aria-label="${t('previewNext')}">${icon('right')}</button>
+        <button id="preview-remove" class="icon-button" aria-label="${t('previewRemove')}" title="${t('previewRemove')}">${icon('trash')}</button>
         <button id="preview-dialog-close" class="icon-button" aria-label="${t('previewDialogClose')}">${icon('close')}</button>
       </div></div>
       <video id="preview-dialog-video" controls playsinline></video>
@@ -235,13 +237,7 @@ function render() {
     remove.disabled = busy || folderBusy || archiveBusy || (previewBusy && previewActive === item);
     remove.setAttribute('aria-label', t('removeFile', { name: item.file.name }));
     remove.innerHTML = icon('close');
-    remove.onclick = () => {
-      if (item.url) URL.revokeObjectURL(item.url);
-      if (item.previewUrl) URL.revokeObjectURL(item.previewUrl);
-      if (dialogItemId === item.id) $('#preview-dialog').close();
-      items = items.filter((candidate) => candidate !== item);
-      render();
-    };
+    remove.onclick = () => removeItem(item);
     row.append(remove);
     if (!item.previewUrl && item.previewStatus !== 'error' && item.previewStatus !== 'unavailable') previewObserver?.observe(preview);
     return row;
@@ -369,7 +365,32 @@ async function runEngineOperation(operation) {
   }
 }
 
-function openPreview(item) {
+function removeItem(item) {
+  if (item.url) URL.revokeObjectURL(item.url);
+  if (item.previewUrl) URL.revokeObjectURL(item.previewUrl);
+  if (dialogItemId === item.id) $('#preview-dialog').close();
+  items = items.filter((candidate) => candidate !== item);
+  render();
+}
+
+function canRemoveItem(item) {
+  return !(busy || folderBusy || archiveBusy || (previewBusy && previewActive === item));
+}
+
+function removePreviewItem() {
+  const item = items.find((candidate) => candidate.id === dialogItemId);
+  if (!item || !canRemoveItem(item)) return;
+  const next = adjacentPreview(loadedPreviews(), item.id, 1);
+  if (next) {
+    // Switch to the next preview first so removing doesn't close the dialog.
+    openPreview(next, true);
+    removeItem(item);
+  } else {
+    removeItem(item);
+  }
+}
+
+function openPreview(item, autoplay = false) {
   const dialog = $('#preview-dialog');
   const video = $('#preview-dialog-video');
   for (const player of $('#queue').querySelectorAll('video')) player.pause();
@@ -379,6 +400,7 @@ function openPreview(item) {
   video.pause();
   video.src = item.previewUrl;
   if (!dialog.open) dialog.showModal();
+  if (autoplay) video.play().catch((error) => console.warn('Could not autoplay preview', error));
   updatePreviewNavigation();
 }
 
@@ -390,11 +412,13 @@ function updatePreviewNavigation() {
   const enabled = loadedPreviews().length > 1;
   $('#preview-previous').disabled = !enabled;
   $('#preview-next').disabled = !enabled;
+  const current = items.find((candidate) => candidate.id === dialogItemId);
+  $('#preview-remove').disabled = !current || !canRemoveItem(current);
 }
 
 function navigatePreview(direction) {
   const next = adjacentPreview(loadedPreviews(), dialogItemId, direction);
-  if (next) openPreview(next);
+  if (next) openPreview(next, true);
 }
 
 function observeThumbnails() {
@@ -407,6 +431,7 @@ function observeThumbnails() {
 $('#preview-dialog-close').onclick = () => $('#preview-dialog').close();
 $('#preview-previous').onclick = () => navigatePreview(-1);
 $('#preview-next').onclick = () => navigatePreview(1);
+$('#preview-remove').onclick = () => removePreviewItem();
 $('#preview-dialog').addEventListener('click', (event) => {
   if (event.target === $('#preview-dialog')) $('#preview-dialog').close();
 });
@@ -417,6 +442,9 @@ $('#preview-dialog').addEventListener('keydown', (event) => {
   } else if (event.key === 'ArrowRight') {
     event.preventDefault();
     navigatePreview(1);
+  } else if (event.key === 'Backspace' || event.key === 'Delete') {
+    event.preventDefault();
+    removePreviewItem();
   }
 });
 $('#preview-dialog').addEventListener('close', () => {
