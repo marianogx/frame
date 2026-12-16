@@ -91,8 +91,12 @@ document.querySelector('#app').innerHTML = `
         <p class="settings-note">${t('settingsNote')}</p>
       </aside>
     </div>
+    <details class="help"><summary>${t('helpTitle')}</summary><ul>${[1, 2, 3, 4, 5].map((n) => `<li>${t(`help${n}`)}</li>`).join('')}</ul></details>
     <footer><span>${t('footerSlogan')}</span><span>${t('footerPrivacy')}</span></footer>
-    <details class="help"><summary>${t('helpTitle')}</summary><p>${t('help')}</p></details>
+    <div id="mobile-bar" class="mobile-bar" hidden>
+      <span id="mobile-bar-status" class="mobile-bar-status" aria-live="polite"></span>
+      <button id="mobile-bar-action" class="button primary small"></button>
+    </div>
     <dialog id="preview-dialog" class="preview-dialog" tabindex="-1" aria-labelledby="preview-dialog-title">
       <div class="preview-dialog-heading"><h2 id="preview-dialog-title"></h2>
         ${shortcutButton('preview-dialog-close', 'close', t('previewDialogClose'), ['Esc'], 'below')}
@@ -158,10 +162,46 @@ const thumbnailObserver = typeof IntersectionObserver === 'undefined' ? null : n
   }
 }, { threshold: 0.25 });
 
+if (typeof IntersectionObserver !== 'undefined') {
+  new IntersectionObserver((entries) => {
+    settingsActionsVisible = entries.some((entry) => entry.isIntersecting);
+    $('#mobile-bar').hidden = items.length === 0 || settingsActionsVisible;
+  }).observe($('#convert'));
+}
+$('#mobile-bar-action').onclick = () => mobileBarAction && $(mobileBarAction).click();
+
 function notify(message, error = false) {
   $('#notice').hidden = !message;
   $('#notice').textContent = message;
   $('#notice').classList.toggle('error', error);
+}
+
+// On phones the settings panel sits below the whole list, so a bar pinned to the
+// bottom keeps the next step in reach. It hides while the panel's own buttons are
+// on screen, so there is never a second button for the same action in view.
+let settingsActionsVisible = false;
+let mobileBarAction = null;
+function updateMobileBar(progress, totalSize) {
+  const pending = items.some((item) => item.status === 'ready' || item.status === 'error');
+  const done = items.some((item) => item.status === 'done');
+  const button = $('#mobile-bar-action');
+  if (busy) {
+    mobileBarAction = '#cancel';
+    $('#mobile-bar-status').textContent = `${$('#overall-progress-label').textContent} · ${progress}%`;
+    button.textContent = t('stop');
+    button.disabled = false;
+  } else if (pending || !done) {
+    mobileBarAction = '#convert';
+    $('#mobile-bar-status').textContent = t(items.length === 1 ? 'queueSummarySingle' : 'queueSummary', { count: items.length, size: totalSize });
+    button.textContent = t('convert');
+    button.disabled = $('#convert').disabled;
+  } else {
+    mobileBarAction = '#download-all';
+    $('#mobile-bar-status').textContent = t('allReady');
+    button.textContent = t('downloadZip');
+    button.disabled = $('#download-all').disabled;
+  }
+  $('#mobile-bar').hidden = items.length === 0 || settingsActionsVisible;
 }
 
 function render() {
@@ -195,6 +235,7 @@ function render() {
   $('#cancel').hidden = !busy;
   $('#download-all').hidden = !items.some((item) => item.status === 'done');
   $('#download-all').disabled = busy || folderBusy || archiveBusy;
+  updateMobileBar(progress, totalSize);
   for (const selector of ['#clear', '#add-files', '#choose-folder', '#sort-order', '#quality', '#resolution', '#speed', '#audio']) {
     $(selector).disabled = busy || folderBusy || archiveBusy;
   }
