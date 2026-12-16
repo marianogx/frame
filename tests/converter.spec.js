@@ -97,9 +97,9 @@ test('corrupt files fail visibly and can be removed; layout fits narrow screens'
   await page.goto('/');
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   await page.locator('#file-input').setInputFiles({ name: '<bad>.avi', mimeType: 'video/x-msvideo', buffer: Buffer.from('not a video') });
-  await page.getByRole('button', { name: 'Convert videos' }).click();
+  await page.locator('#convert').click();
   await expect(page.locator('.file-error')).toContainText('may be damaged', { timeout: 90_000 });
-  await expect(page.getByRole('button', { name: 'Convert videos' })).toBeEnabled();
+  await expect(page.locator('#convert')).toBeEnabled();
   await expect(page.locator('#queue script')).toHaveCount(0);
   await page.getByRole('button', { name: 'Remove <bad>.avi' }).click();
   await expect(page.locator('#file-count')).toHaveText('0');
